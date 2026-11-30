@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
+import { visibleChannelCondition } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { extractBoxDimensionGroups } from "@/lib/dimension-helper";
 import { getChannelAliases } from "@/lib/channel-aliases";
@@ -157,11 +158,13 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Channel filter (with multi-alias and legacy platform support)
-    if (channel && channel !== "ALL") {
-      const aliases = getChannelAliases(channel);
-      whereConditions.channel = { in: aliases, mode: "insensitive" };
+    // Channel filter: only platforms the user holds logistics.desk on, narrowed to the
+    // requested one (with multi-alias and legacy platform support).
+    const channelCondition = visibleChannelCondition(user, channel, getChannelAliases);
+    if (!channelCondition) {
+      return NextResponse.json({ orders: [], pagination: { page, pageSize, total: 0, totalPages: 0 } });
     }
+    whereConditions.channel = channelCondition;
 
     // Courier filter
     if (courier && courier !== "ALL") {

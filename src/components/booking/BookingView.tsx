@@ -1,5 +1,6 @@
 "use client";
 
+import { CourierPartnerOptions, courierPickerValue } from "@/components/ui/CourierPartnerOptions";
 import React, { useState } from "react";
 import {
   AppointmentOrder,
@@ -423,16 +424,11 @@ export function BookingView({
                       <td className="py-3 px-3.5 align-top">
                         <div className="space-y-1.5">
                           <select
-                            value={order.courierPartner || ""}
+                            value={courierPickerValue(order.courierPartner, courierPresets)}
                             onChange={(e) => handleCourierChange(order.id, e.target.value)}
                             className="text-xs bg-slate-50 hover:bg-white border border-slate-200 rounded-lg p-1.5 text-slate-800 font-semibold focus:outline-none focus:ring-1 focus:ring-violet-500 cursor-pointer w-full max-w-[150px]"
                           >
-                            <option value="">Select Courier...</option>
-                            {courierPresets.map((cp) => (
-                              <option key={cp.id} value={cp.name}>
-                                {cp.name}
-                              </option>
-                            ))}
+                            <CourierPartnerOptions presets={courierPresets} stored={order.courierPartner} placeholder="Select Courier..." />
                           </select>
 
                           <div className="flex items-center gap-1">

@@ -1,16 +1,13 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { jwtVerify } from "jose";
+import { resolveJwtSecret } from "@/lib/jwt-secret";
 
 const COOKIE_NAME = "appointment_session";
 const FALLBACK_COOKIE_NAME = "consignment_session";
 
 function getJwtSecret(): Uint8Array {
-  const secret =
-    process.env.AUTH_SECRET ||
-    process.env.JWT_SECRET ||
-    "consignment-appointment-secret-key-32-chars-minimum";
-  return new TextEncoder().encode(secret);
+  return new TextEncoder().encode(resolveJwtSecret());
 }
 
 export async function middleware(request: NextRequest) {

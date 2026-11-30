@@ -1,81 +1,89 @@
-import { PrismaClient, Role } from "@prisma/client";
+import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
+// Development seed only. It resets passwords, so it refuses anything but a local database.
+function assertLocalDatabase(): void {
+  const url = process.env.DATABASE_URL || "";
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    throw new Error("DATABASE_URL is not a valid URL.");
+  }
+  const local = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(host);
+  if (process.env.NODE_ENV === "production" || (!local && process.env.ALLOW_NONLOCAL_SEED !== "true")) {
+    throw new Error(`Refusing to seed non-local database host "${host}". This seed is for development only.`);
+  }
+}
+
+// Permission keys from consignment/src/config/permissions.catalog.ts (the "Dispatch & logistics" template).
+const LOGISTICS_ACTIONS = ["order.view", "logistics.desk", "courier.book", "delivery.mark", "tracking.manage"];
+
+async function grantLogistics(userId: string): Promise<void> {
+  const platforms = await prisma.platform.findMany({ select: { code: true } });
+  for (const { code } of platforms) {
+    await prisma.channelPermission.upsert({
+      where: { userId_channel: { userId, channel: code } },
+      update: { actions: LOGISTICS_ACTIONS },
+      create: { userId, channel: code, actions: LOGISTICS_ACTIONS },
+    });
+  }
+}
+
 async function main() {
-  console.log("🌱 Seeding appointment & consignment database...");
+  assertLocalDatabase();
+  console.log("🌱 Seeding appointment & consignment database (development)...");
+  console.log("   Platforms must already exist: run `npm run db:init` in the Consignment app first.");
 
   // 1. Password Hashes
   const adminHash = await bcrypt.hash("admin123", 10);
   const iqbalHash = await bcrypt.hash("iqbal123", 10);
   const dispatchHash = await bcrypt.hash("dispatch123", 10);
 
-  // 2. Users
+  // 2. Users — access comes from permissions, never from names.
   const admin = await prisma.user.upsert({
     where: { username: "admin" },
-    update: { passwordHash: adminHash, role: Role.ADMIN },
+    update: { passwordHash: adminHash, globalPermissions: ["users.manage"] },
     create: {
       username: "admin",
       name: "System Administrator",
       passwordHash: adminHash,
-      role: Role.ADMIN,
+      globalPermissions: ["users.manage"],
       department: "Management",
     },
   });
 
   const iqbal = await prisma.user.upsert({
     where: { username: "iqbal" },
-    update: { passwordHash: iqbalHash, role: Role.MANAGER },
+    update: { passwordHash: iqbalHash },
     create: {
       username: "iqbal",
       name: "Mohammad Iqbal",
       passwordHash: iqbalHash,
-      role: Role.MANAGER,
       department: "Logistics",
     },
   });
 
   const dispatch = await prisma.user.upsert({
     where: { username: "dispatch" },
-    update: { passwordHash: dispatchHash, role: Role.STAFF },
+    update: { passwordHash: dispatchHash },
     create: {
       username: "dispatch",
       name: "Logistics & Dispatch Desk",
       passwordHash: dispatchHash,
-      role: Role.STAFF,
       department: "Dispatch",
     },
   });
 
+  for (const u of [admin, iqbal, dispatch]) await grantLogistics(u.id);
+
   console.log("👤 Created users: admin, iqbal, dispatch");
 
-  // 3. Couriers Presets
-  const couriers = [
-    { name: "Delhivery One", urlName: "delhivery-courier", trackingUrlPattern: "https://trackcourier.io/track-and-trace/delhivery-courier/{trackingId}", sortOrder: 1 },
-    { name: "Blue Dart", urlName: "blue-dart-tracking", trackingUrlPattern: "https://trackcourier.io/track-and-trace/blue-dart-tracking/{trackingId}", sortOrder: 2 },
-    { name: "OM Logistics", urlName: "om-logistics", trackingUrlPattern: "https://trackcourier.io/track-and-trace/om-logistics/{trackingId}", sortOrder: 3 },
-    { name: "Smartr Logistics", urlName: "smartr-logistics", trackingUrlPattern: "https://trackcourier.io/track-and-trace/smartr-logistics/{trackingId}", sortOrder: 4 },
-    { name: "Kerry Indev", urlName: "kerry-indev", trackingUrlPattern: "https://trackcourier.io/track-and-trace/kerry-indev/{trackingId}", sortOrder: 5 },
-    { name: "V-Trans", urlName: "v-trans", trackingUrlPattern: "https://trackcourier.io/track-and-trace/v-trans/{trackingId}", sortOrder: 6 },
-    { name: "Gati-KWE", urlName: "gati", trackingUrlPattern: "https://trackcourier.io/track-and-trace/gati/{trackingId}", sortOrder: 7 },
-  ];
-
-  for (const cr of couriers) {
-    const existing = await prisma.courierPreset.findFirst({ where: { name: cr.name } });
-    if (!existing) {
-      await prisma.courierPreset.create({
-        data: {
-          name: cr.name,
-          urlName: cr.urlName,
-          trackingUrlPattern: cr.trackingUrlPattern,
-          sortOrder: cr.sortOrder,
-          isActive: true,
-        },
-      });
-    }
-  }
-  console.log("🚚 Seeded courier presets");
+  // 3. Courier presets are NOT seeded here. The CourierPreset table is shared with the
+  // Consignment app, which owns it (src/config/couriers.config.ts + `npm run db:init`
+  // there). Seeding a second list from this app is what left "Local" missing.
 
   // 4. Sample Consignment Orders with Box Dimensions & Pickup Data
   const existingOrders = await prisma.consignmentOrder.count();
@@ -126,7 +134,7 @@ async function main() {
         weightKg: 22.0,
         pickupDone: true,
         pickupDate: today,
-        courierPartner: "Blue Dart",
+        courierPartner: "Ekart Logistics",
         invoiceNo: "INV-2026-002",
       },
     });
@@ -170,7 +178,7 @@ async function main() {
         heightCm: 20,
         weightKg: 8.5,
         pickupDone: true,
-        courierPartner: "Smartr Logistics",
+        courierPartner: "Local",
         invoiceNo: "INV-2026-004",
       },
     });

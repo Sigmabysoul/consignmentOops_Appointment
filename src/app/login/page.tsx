@@ -59,8 +59,8 @@ export default function LoginPage() {
             <div className="mb-5 p-3 rounded-xl bg-violet-50 border border-violet-100 flex items-start gap-2.5">
               <Shield className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
               <div className="text-xs text-violet-800 leading-relaxed">
-                Access is restricted to <span className="font-bold">System Administrators</span> and{" "}
-                <span className="font-bold">Iqbal (Logistics Manager)</span>.
+                Access needs the <span className="font-bold">Logistics app desks</span> permission, granted in
+                Consignment → Admin → Users.
               </div>
             </div>
 

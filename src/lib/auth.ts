@@ -3,58 +3,54 @@ import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { SessionUser } from "./types";
+import { resolveJwtSecret } from "./jwt-secret";
+import {
+  PermissionHolder,
+  canUseLogisticsDesk,
+  channelsWith,
+  isAdministrator,
+} from "./permissions";
 
 const COOKIE_NAME = "appointment_session";
 const FALLBACK_COOKIE_NAME = "consignment_session";
 
 function getJwtSecret(): Uint8Array {
-  const secret =
-    process.env.AUTH_SECRET ||
-    process.env.JWT_SECRET ||
-    "consignment-appointment-secret-key-32-chars-minimum";
-  return new TextEncoder().encode(secret);
+  return new TextEncoder().encode(resolveJwtSecret());
 }
 
 const JWT_SECRET = getJwtSecret();
 
 /**
- * Determine if a user qualifies as Admin or Iqbal (Logistics Manager).
- * Strictly denies all other employees.
+ * Who may use the Appointment app: anyone holding the "Logistics app desks" permission
+ * (logistics.desk) on at least one platform. Granted in Consignment → Admin → Users
+ * (template "Dispatch & logistics"). No usernames, names or departments are consulted.
  */
-export function isAllowedAppointmentUser(user: {
-  role: string;
+export function isAllowedAppointmentUser(user: PermissionHolder): boolean {
+  return canUseLogisticsDesk(user);
+}
+
+/** Builds the session object from a User row loaded with `include: { permissions: true }`. */
+export function toSessionUser(user: {
+  id: string;
   username: string;
-  name?: string | null;
-  department?: string | null;
-  permissions?: Array<{ allowedFields?: string[] }>;
-}): boolean {
-  if (user.role === "ADMIN") {
-    return true;
-  }
-
-  const uname = user.username.toLowerCase().trim();
-  const name = (user.name || "").toLowerCase().trim();
-  const dept = (user.department || "").toLowerCase().trim();
-
-  // Explicit check for Iqbal or existing Dispatch Logistics Manager account
-  if (uname === "iqbal" || name.includes("iqbal")) {
-    return true;
-  }
-
-  // Logistics & Dispatch accounts (e.g. 'dispatch', 'dispatcher-user-01', department Dispatch/Logistics)
-  if (
-    uname === "dispatch" ||
-    uname.startsWith("dispatch") ||
-    uname.includes("dispatch") ||
-    name.includes("dispatch") ||
-    dept === "dispatch" ||
-    dept === "logistics"
-  ) {
-    return true;
-  }
-
-  // All other employees (including other dispatch staff, pack workers, printing operators) are strictly denied
-  return false;
+  name: string;
+  department: string | null;
+  globalPermissions: string[];
+  permissions: Array<{ channel: string; actions: string[] }>;
+}): SessionUser {
+  const permissions = user.permissions.map((p) => ({ channel: p.channel, actions: p.actions || [] }));
+  const holder = { globalPermissions: user.globalPermissions || [], permissions };
+  return {
+    id: user.id,
+    username: user.username,
+    name: user.name,
+    department: user.department,
+    globalPermissions: holder.globalPermissions,
+    permissions,
+    isAdministrator: isAdministrator(holder),
+    isLogisticsAuthorized: canUseLogisticsDesk(holder),
+    logisticsChannels: channelsWith(holder, "logistics.desk"),
+  };
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -132,16 +128,7 @@ export async function verifySessionToken(token: string): Promise<SessionUser | n
 
     if (!user) return null;
 
-    const isAuthorized = isAllowedAppointmentUser(user);
-
-    return {
-      id: user.id,
-      username: user.username,
-      name: user.name,
-      role: user.role as any,
-      department: user.department,
-      isLogisticsAuthorized: isAuthorized,
-    };
+    return toSessionUser(user);
   } catch {
     return null;
   }

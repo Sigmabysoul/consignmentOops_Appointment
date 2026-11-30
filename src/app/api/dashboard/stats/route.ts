@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { normalizeChannelCode } from "@/lib/channel-aliases";
+import { normalizeChannelCode, getChannelAliases } from "@/lib/channel-aliases";
+import { visibleChannelCondition } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -20,11 +21,14 @@ export async function GET(req: NextRequest) {
     const todayEnd = new Date();
     todayEnd.setHours(23, 59, 59, 999);
 
+    // Only platforms the user holds logistics.desk on.
+    const channelCondition = visibleChannelCondition(user, null, getChannelAliases) ?? { in: [] as string[], mode: "insensitive" as const };
     const baseWhere = {
       AND: [
         {
           OR: [{ isDeleted: false }, { isDeleted: null }],
         },
+        { channel: channelCondition },
       ],
     };
 

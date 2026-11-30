@@ -1,5 +1,6 @@
 "use client";
 
+import { CourierPartnerOptions, courierPickerValue } from "@/components/ui/CourierPartnerOptions";
 import React, { useState } from "react";
 import {
   ExternalLink,
@@ -770,19 +771,14 @@ export function OrdersTable({
                       {isEditingCourier ? (
                         <div className="flex items-center gap-1">
                           <select
-                            value={inlineEditing.value}
+                            value={courierPickerValue(inlineEditing.value, courierPresets)}
                             onChange={(e) =>
                               setInlineEditing({ ...inlineEditing, value: e.target.value })
                             }
                             className="text-xs bg-white border border-violet-400 rounded px-1.5 py-0.5 focus:outline-none"
                             autoFocus
                           >
-                            <option value="">Select courier...</option>
-                            {courierPresets.map((cp) => (
-                              <option key={cp.id} value={cp.name}>
-                                {cp.name}
-                              </option>
-                            ))}
+                            <CourierPartnerOptions presets={courierPresets} stored={order.courierPartner} placeholder="Select courier..." />
                           </select>
                           <button
                             onClick={saveInlineEdit}

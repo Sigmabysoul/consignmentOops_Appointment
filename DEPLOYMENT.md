@@ -24,7 +24,8 @@ It connects directly to the shared Consignment PostgreSQL database as the single
 
 - **Shared Database:** Both applications read and update the same `ConsignmentOrder` records.
 - **Dedicated Port:** 3001 (isolated from Consignment on port 3000).
-- **Access Scope:** Strictly restricted to Administrators and Iqbal (Logistics Manager).
+- **Access Scope:** Users holding the **Logistics app desks** (`logistics.desk`) permission, granted per platform in Consignment → Admin → Users (template "Dispatch & logistics"). They only see orders of those platforms. Changing courier / AWB / appointment details also needs **Book couriers** (`courier.book`); marking Delivered needs **Mark delivered** (`delivery.mark`).
+- **Schema ownership:** Consignment owns the database schema and runs its migrations. This app never changes the schema; `prisma/schema.prisma` is a copy kept identical with `npm run schema:sync` (checked by `npm run schema:check` during build). Deploy Consignment first when its schema changes.
 
 ---
 
@@ -66,9 +67,10 @@ Configure these variables in Coolify's Environment Variables tab:
 # Shared Consignment Database Connection
 DATABASE_URL=postgresql://postgres:postgres@<DB_HOST>:5432/consignment?schema=public
 
-# Authentication secret (shared JWT key with Consignment ecosystem)
-AUTH_SECRET=consignment_super_secret_jwt_key_2026_production_safe_token
-JWT_SECRET=consignment_super_secret_jwt_key_2026_production_safe_token
+# Session signing secret: the SAME value as the Consignment app's JWT_SECRET.
+# At least 32 characters; published example values are refused in production.
+# Generate one with: openssl rand -base64 48
+JWT_SECRET=<same value as Consignment JWT_SECRET>
 
 # Application URL
 APP_URL=https://appointment.averretail.com
@@ -88,9 +90,8 @@ Once deployed, verify:
    `curl https://appointment.averretail.com/api/health`
    Returns: `{"status":"ok","app":"appointment","database":"connected"}`
 2. **Access Control:**
-   - Log in as `admin`: Full access granted.
-   - Log in as `dispatch` (Iqbal): Logistics access granted.
-   - Attempt login with `printing` or `manir`: Rejected with `403 Forbidden`.
+   - Log in as a user with **Logistics app desks** on some platforms: only those platforms' orders are listed.
+   - Log in as a user without it (any name, including admins without the grant): Rejected with `403 Forbidden`.
    - Attempt direct API call without token: Rejected with `401 Unauthorized`.
 3. **Data Synchronization:**
    - Update AWB / Tracking ID on an order in Appointment.

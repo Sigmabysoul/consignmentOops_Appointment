@@ -1,12 +1,18 @@
-export type Role = "ADMIN" | "MANAGER" | "STAFF" | "TL";
-
 export interface SessionUser {
   id: string;
   username: string;
   name: string;
-  role: Role;
   department: string | null;
+  /** Global grants from the shared User row (set in Consignment → Admin → Users). */
+  globalPermissions: string[];
+  /** Per-platform grants from ChannelPermission. */
+  permissions: Array<{ channel: string; actions: string[] }>;
+  /** Holds users.manage in Consignment. Display only; never used for access. */
+  isAdministrator: boolean;
+  /** Holds logistics.desk on at least one platform. */
   isLogisticsAuthorized: boolean;
+  /** Platform codes the user may see here (logistics.desk). */
+  logisticsChannels: string[];
 }
 
 export type ShipmentStatus =

@@ -1,5 +1,6 @@
 "use client";
 
+import { CourierPartnerOptions, courierPickerValue } from "@/components/ui/CourierPartnerOptions";
 import React, { useState, useEffect } from "react";
 import {
   X,
@@ -370,16 +371,11 @@ export function OrderDetailsDrawer({
                       Courier Partner
                     </label>
                     <select
-                      value={courierPartner}
+                      value={courierPickerValue(courierPartner, courierPresets)}
                       onChange={(e) => setCourierPartner(e.target.value)}
                       className="w-full text-xs bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-slate-800 focus:outline-none focus:ring-1 focus:ring-violet-500"
                     >
-                      <option value="">Select courier partner...</option>
-                      {courierPresets.map((cp) => (
-                        <option key={cp.id} value={cp.name}>
-                          {cp.name}
-                        </option>
-                      ))}
+                      <CourierPartnerOptions presets={courierPresets} stored={courierPartner} placeholder="Select courier partner..." />
                     </select>
                   </div>
 

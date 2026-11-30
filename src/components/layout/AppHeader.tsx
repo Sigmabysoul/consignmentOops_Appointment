@@ -134,12 +134,7 @@ export function AppHeader({
     }
   };
 
-  const roleDisplay =
-    user.role === "ADMIN"
-      ? "System Administrator"
-      : user.username.toLowerCase() === "iqbal" || user.name.toLowerCase().includes("iqbal")
-      ? "Logistics Manager (Iqbal)"
-      : "Logistics Manager";
+  const roleDisplay = user.isAdministrator ? "System Administrator" : "Logistics";
 
   const userInitials = (user.name || user.username || "U")
     .substring(0, 2)

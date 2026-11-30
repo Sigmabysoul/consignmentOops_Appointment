@@ -223,29 +223,20 @@ describe("Appointment App 3-Part Redesign — Comprehensive Verification", () =>
 
   // ── RBAC AUTHENTICATION ────────────────────────────────────────────────────
   describe("RBAC Permissions Verification", () => {
-    it("Authorizes Admin and Logistics Managers (Iqbal & Dispatch)", () => {
-      assert.strictEqual(isAllowedAppointmentUser({ role: "ADMIN", username: "admin" }), true);
-      assert.strictEqual(isAllowedAppointmentUser({ role: "MANAGER", username: "iqbal" }), true);
+    it("Authorizes by the logistics.desk permission only, never by name or department", () => {
+      const desk = { channel: "SWIGGY", actions: ["order.view", "logistics.desk"] };
+      assert.strictEqual(isAllowedAppointmentUser({ permissions: [desk] }), true);
+      // Names that the old username rule let in are refused without the permission.
+      assert.strictEqual(isAllowedAppointmentUser({ permissions: [] }), false);
       assert.strictEqual(
-        isAllowedAppointmentUser({
-          role: "STAFF",
-          username: "dispatch",
-          department: "Dispatch",
-        }),
-        true
+        isAllowedAppointmentUser({ globalPermissions: ["users.manage"], permissions: [] }),
+        false,
+        "admins also need logistics.desk on a platform"
       );
       assert.strictEqual(
-        isAllowedAppointmentUser({
-          role: "STAFF",
-          username: "dispatcher-user-01",
-          name: "Logistics Dispatcher",
-          department: "Dispatch",
-        }),
-        true
-      );
-      assert.strictEqual(
-        isAllowedAppointmentUser({ role: "STAFF", username: "printing", department: "Printing" }),
-        false
+        isAllowedAppointmentUser({ permissions: [{ channel: "SWIGGY", actions: ["logistics.desk"] }] }),
+        false,
+        "every action needs order.view on the same platform"
       );
     });
   });

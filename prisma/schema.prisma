@@ -12,8 +12,9 @@ model User {
   username     String              @unique
   name         String
   passwordHash String
-  role         Role                @default(STAFF)
   department   String?
+  /// Global (non-platform) permission keys. See src/config/permissions.catalog.ts.
+  globalPermissions String[]        @default([])
   isActive     Boolean             @default(true)
   createdAt    DateTime            @default(now())
   updatedAt    DateTime            @updatedAt
@@ -26,13 +27,10 @@ model ChannelPermission {
   id                    String   @id @default(uuid())
   userId                String
   channel               String
-  canView               Boolean  @default(true)
-  canCreate             Boolean  @default(false)
-  canEdit               Boolean  @default(false)
-  canDelete             Boolean  @default(false)
+  /// Channel action keys allowed on this platform's orders. See src/config/permissions.catalog.ts.
+  actions               String[] @default([])
+  /// When `order.edit` is granted: the general fields it is limited to (empty = all general fields).
   allowedFields         String[] @default([])
-  canChangeStatus       Boolean? @default(false)
-  canManageIntegrations Boolean? @default(false)
   user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   Platform              Platform @relation(fields: [channel], references: [code], onDelete: Cascade, map: "fk_perm_platform")
 
@@ -143,6 +141,8 @@ model OrderItem {
   productUpc        String?
   boxDimensions     String?
   multiplier        String?
+  /// 1-based line number within the order. Box numbers (packaging slips, packer, BoxTrace) follow it.
+  position          Int?
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
   totalQty          Int?
@@ -167,6 +167,7 @@ model OrderItem {
   order             ConsignmentOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@index([orderId])
+  @@index([orderId, position])
   @@index([department])
 }
 
@@ -190,25 +191,27 @@ model ConsignmentBox {
 }
 
 model MasterProduct {
-  id           String   @id @default(uuid())
-  channel      String
-  upcOrFsn     String
-  sku          String?
-  name         String
-  boxName      String?
-  multiplier   String?
-  weightKg     String?
-  labelStatus  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @default(now()) @updatedAt
-  department   String?
-  lengthCm     Float?
-  widthCm      Float?
-  heightCm     Float?
-  isActive     Boolean  @default(true)
-  piecesPerBox Int?
-  weightKgVal  Float?
-  Platform     Platform @relation(fields: [channel], references: [code], map: "fk_product_platform")
+  id            String   @id @default(uuid())
+  channel       String
+  upcOrFsn      String
+  sku           String?
+  name          String
+  boxName       String?
+  boxCode       String?
+  multiplier    String?
+  weightKg      String?
+  labelStatus   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+  department    String?
+  lengthCm      Float?
+  widthCm       Float?
+  heightCm      Float?
+  isActive      Boolean  @default(true)
+  piecesPerBox  Int?
+  weightKgVal   Float?
+  blankWeightKg Float?
+  Platform      Platform @relation(fields: [channel], references: [code], map: "fk_product_platform")
 
   @@unique([channel, upcOrFsn])
 }
@@ -222,6 +225,24 @@ model Department {
   updatedAt   DateTime @updatedAt
 }
 
+model CorporateRoutine {
+  id            String   @id @default(uuid())
+  department    String
+  stage         String
+  name          String
+  targetMinutes Int      @default(120)
+  cutoffTime    String?
+  shiftStart    String?  @default("09:00")
+  shiftEnd      String?  @default("18:00")
+  description   String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([department])
+  @@index([stage])
+}
+
 model BoxPreset {
   id            String   @id @default(uuid())
   channel       String
@@ -229,11 +250,13 @@ model BoxPreset {
   sku           String?
   productName   String
   boxName       String?
+  boxCode       String?
   unitsPerBox   Int
   lengthCm      Int
   widthCm       Int
   heightCm      Int
   weightKg      Float
+  blankWeightKg Float?   @default(0)
   isDefault     Boolean  @default(false)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -245,6 +268,23 @@ model BoxPreset {
 
   @@index([channel, productUpcFsn])
   @@index([channel, sku])
+}
+
+model MasterBoxPreset {
+  id            String   @id @default(uuid())
+  boxName       String
+  boxCode       String   @unique
+  lengthCm      Float
+  widthCm       Float
+  heightCm      Float
+  blankWeightKg Float    @default(0)
+  description   String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([boxCode])
+  @@index([boxName])
 }
 
 model ClientPreset {
@@ -517,6 +557,7 @@ model OrderDocument {
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   order          ConsignmentOrder? @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  blob           DocumentBlob?
 
   @@index([orderId])
   @@index([roPoNumber])
@@ -524,26 +565,15 @@ model OrderDocument {
   @@index([docType])
 }
 
-model RolePreset {
-  id                 String   @id @default(uuid())
-  name               String   @unique
-  description        String?
-  department         String?
-  baseRole           Role     @default(STAFF)
-  capabilities       Json     @default("{}")
-  channelPermissions Json     @default("[]")
-  isSystem           Boolean  @default(false)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-
-  @@index([name])
-}
-
-enum Role {
-  ADMIN
-  MANAGER
-  STAFF
-  TL
+model PermissionTemplate {
+  id                String   @id @default(uuid())
+  name              String   @unique
+  description       String?
+  globalPermissions String[] @default([])
+  channelActions    String[] @default([])
+  allowedFields     String[] @default([])
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 }
 
 model AppointmentNote {
@@ -553,4 +583,14 @@ model AppointmentNote {
   updatedAt DateTime @default(now()) @updatedAt
 
   @@map("AppointmentNote")
+}
+
+/// File bytes for documents both apps must serve (POD, GRN report). The two apps run in separate
+/// containers without a shared disk, so these live in Postgres. Kept out of OrderDocument so that
+/// `include: { documents: true }` never pulls file bytes.
+model DocumentBlob {
+  documentId String        @id
+  data       Bytes
+  createdAt  DateTime      @default(now())
+  document   OrderDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
 }

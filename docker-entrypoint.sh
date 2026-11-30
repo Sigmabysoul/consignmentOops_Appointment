@@ -17,8 +17,8 @@ echo "📡 [Appointment] Connecting to Shared Consignment Database: $MASKED_URL"
 if [ -f "./prisma/schema.prisma" ]; then
   echo "🔧 [Appointment] Verifying Prisma Client..."
   npx prisma generate --schema=./prisma/schema.prisma || true
-  echo "📦 [Appointment] Synchronizing Database Schema..."
-  npx prisma db push --skip-generate || true
+  # No schema changes from this app: the shared database is migrated only by the Consignment
+  # app (prisma migrate deploy in its entrypoint). Deploy Consignment first.
 fi
 
 echo "✅ [Appointment] Initialization complete. Launching server on port ${PORT:-3001}..."

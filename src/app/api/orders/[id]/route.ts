@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
+import { can, orderUpdateBlockReason } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { parseDateInput } from "@/lib/date-utils";
 import { extractBoxDimensionGroups } from "@/lib/dimension-helper";
@@ -48,6 +49,12 @@ export async function GET(
     if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
+    if (!can(user, order.channel, "logistics.desk")) {
+      return NextResponse.json(
+        { error: "Forbidden: you do not have Logistics desk access for this platform" },
+        { status: 403 }
+      );
+    }
 
     const boxDimensionGroups = extractBoxDimensionGroups(order);
 
@@ -91,6 +98,12 @@ export async function PATCH(
 
     if (!existing) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+    if (!can(user, existing.channel, "logistics.desk")) {
+      return NextResponse.json(
+        { error: "Forbidden: you do not have Logistics desk access for this platform" },
+        { status: 403 }
+      );
     }
 
     // Input Validation
@@ -383,6 +396,17 @@ export async function PATCH(
       }
     }
 
+    // Permission check on what is actually changing (unchanged re-saves never need more).
+    const blocked = orderUpdateBlockReason(
+      user,
+      existing.channel,
+      Object.keys(dataToUpdate),
+      statusChanged ? toStatus : null
+    );
+    if (blocked) {
+      return NextResponse.json({ error: blocked }, { status: 403 });
+    }
+
     const hasPersonalNoteUpdate = body.personalNote !== undefined;
 
     if (Object.keys(dataToUpdate).length === 0 && !hasPersonalNoteUpdate) {
@@ -458,7 +482,7 @@ export async function PATCH(
             toStatus: toStatus,
             userId: user.id,
             userName: user.name || user.username,
-            userRole: user.role,
+            userRole: user.isAdministrator ? "Administrator" : "Logistics",
             department: user.department || "Logistics",
             reason: body.remarks || `Status manually changed to "${toStatus}"`,
             metadata: {
@@ -478,7 +502,7 @@ export async function PATCH(
             orderId: id,
             userId: user.id,
             userName: user.name || user.username,
-            userRole: user.role,
+            userRole: user.isAdministrator ? "Administrator" : "Logistics",
             action: "UPDATE",
             fieldChanged: entry.field,
             oldValue: entry.oldVal,

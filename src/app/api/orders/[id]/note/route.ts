@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
+import { orderAccessDenied } from "@/lib/order-access";
 import {
   getSingleAppointmentNote,
   saveSingleAppointmentNote,
@@ -23,6 +24,8 @@ export async function GET(
     }
 
     const { id } = await params;
+    const denied = await orderAccessDenied(id, user);
+    if (denied) return denied;
     const note = await getSingleAppointmentNote(id);
 
     return NextResponse.json({
@@ -54,6 +57,8 @@ export async function POST(
     }
 
     const { id } = await params;
+    const denied = await orderAccessDenied(id, user);
+    if (denied) return denied;
     const body = await req.json();
     const noteContent = body.note !== undefined ? String(body.note).trim() : "";
 
@@ -104,6 +109,8 @@ export async function DELETE(
     }
 
     const { id } = await params;
+    const denied = await orderAccessDenied(id, user);
+    if (denied) return denied;
     await deleteSingleAppointmentNote(id);
 
     return NextResponse.json({ success: true, message: "Personal note removed" });
