@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { BookingDetailModal } from "@/components/booking/BookingDetailModal";
 import { OmWhatsAppBookingModal } from "@/components/booking/OmWhatsAppBookingModal";
-import { isAmazonChannel, isFlipkartFbfOrFksb, getAllowedCouriersForChannel } from "@/lib/courier-defaults";
+import { isAmazonChannel, isFlipkartFbfOrFksb, getSelectableCouriersForChannel, courierOptionLabel } from "@/lib/courier-defaults";
 
 interface BookingViewProps {
   orders: AppointmentOrder[];
@@ -207,7 +207,7 @@ export function BookingView({
                   // Channel Default Courier Logic (Rules 4, 5, 6)
                   const isAmz = isAmazonChannel(order.channel);
                   const isFk = isFlipkartFbfOrFksb(order.channel);
-                  const allowedCouriers = getAllowedCouriersForChannel(order.channel);
+                  const selectableCouriers = getSelectableCouriersForChannel(order.channel);
                   const selectedCourierVal = order.courierPartner || (isAmz ? "Amazon ATS" : "");
 
                   return (
@@ -388,11 +388,15 @@ export function BookingView({
                             className="ui-select w-[160px] py-1 text-xs font-medium"
                           >
                             <option value="">Select courier…</option>
-                            {allowedCouriers.map((courierName) => {
+                            {/* A courier spelling stored elsewhere that this list does not offer stays selectable as-is */}
+                            {selectedCourierVal && !selectableCouriers.includes(selectedCourierVal) && (
+                              <option value={selectedCourierVal}>{selectedCourierVal}</option>
+                            )}
+                            {selectableCouriers.map((courierName) => {
                               const isRecommended = isFk && courierName === "Ekart";
                               return (
                                 <option key={courierName} value={courierName}>
-                                  {courierName}{isRecommended ? " (Recommended)" : ""}
+                                  {courierOptionLabel(courierName)}{isRecommended ? " (Recommended)" : ""}
                                 </option>
                               );
                             })}

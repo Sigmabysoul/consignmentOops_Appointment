@@ -10,7 +10,7 @@ import { ACTION_LABEL, can, canSeeOrder, type App2ChannelAction } from "@/lib/pe
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionUser } from "@/lib/auth";
-import { getAllowedCouriersForChannel } from "@/lib/courier-defaults";
+import { getAllowedCouriersForChannel, isLocalCourier } from "@/lib/courier-defaults";
 import { SessionUser } from "@/lib/types";
 import {
   DelhiveryConfigError,
@@ -49,6 +49,13 @@ export async function loadDelhiveryOrder(
   }
   if (!can(user, order.channel, action)) {
     return NextResponse.json({ error: `Forbidden: needs the '${ACTION_LABEL[action]}' permission on ${order.channel}` }, { status: 403 });
+  }
+  // Local transport is the warehouse's own vehicle: it is never booked with a carrier.
+  if (isLocalCourier(order.courierPartner)) {
+    return NextResponse.json(
+      { error: "This order is set to Local transport (own vehicle), so it needs no Delhivery booking." },
+      { status: 422 }
+    );
   }
   if (!getAllowedCouriersForChannel(order.channel).includes(DELHIVERY_COURIER_NAME)) {
     return NextResponse.json(

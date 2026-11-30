@@ -38,7 +38,7 @@ import {
   isOnAppointmentDesk,
 } from "@/lib/order-filters";
 import { BoxDimensionCopyHelper } from "@/components/booking/BoxDimensionCopyHelper";
-import { isFlipkartFbfOrFksb, getAllowedCouriersForChannel, isSameCourier } from "@/lib/courier-defaults";
+import { isFlipkartFbfOrFksb, getAllowedCouriersForChannel, getSelectableCouriersForChannel, courierOptionLabel, isSameCourier } from "@/lib/courier-defaults";
 
 interface OrdersTableProps {
   orders: AppointmentOrder[];
@@ -685,15 +685,15 @@ export function OrdersTable({
                             autoFocus
                           >
                             <option value="">Select courier...</option>
-                            {/* A courier set in the main app that is not offered here (e.g. "Local") stays selectable as-is */}
-                            {inlineInitial && !getAllowedCouriersForChannel(order.channel).includes(inlineInitial) && (
+                            {/* A courier spelling stored elsewhere that is not offered here stays selectable as-is */}
+                            {inlineInitial && !getSelectableCouriersForChannel(order.channel).includes(inlineInitial) && (
                               <option value={inlineInitial}>{inlineInitial}</option>
                             )}
-                            {getAllowedCouriersForChannel(order.channel).map((courierName) => {
+                            {getSelectableCouriersForChannel(order.channel).map((courierName) => {
                               const isRec = isFlipkartFbfOrFksb(order.channel) && courierName === "Ekart";
                               return (
                                 <option key={courierName} value={courierName}>
-                                  {courierName}{isRec ? " (Recommended)" : ""}
+                                  {courierOptionLabel(courierName)}{isRec ? " (Recommended)" : ""}
                                 </option>
                               );
                             })}

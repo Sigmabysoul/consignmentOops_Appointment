@@ -6,6 +6,7 @@
  * 4. The rest (Swiggy, Blinkit, Flipkart Minutes, etc.): Courier options are strictly ONLY "Delhivery One",
  *    "OM Logistics" and "Shiprocket Cargo".
  * 5. Strict 2-decimal formatting (.00) for weights and numbers.
+ * 6. "Local" (own transport) is selectable on every platform and needs no carrier booking or AWB.
  */
 
 export function isAmazonChannel(channel?: string | null): boolean {
@@ -40,6 +41,37 @@ export function getAllowedCouriersForChannel(channel?: string | null): string[] 
   }
   // Rest: Swiggy, Blinkit, Flipkart Minutes, etc.
   return ["Delhivery One", "OM Logistics", "Shiprocket Cargo"];
+}
+
+/** Canonical name of local transport: the warehouse's own vehicle — no carrier booking, no AWB. */
+export const LOCAL_COURIER_NAME = "Local";
+
+/** True when a stored or requested name means local transport (case/alias-insensitive). */
+export function isLocalCourier(name?: string | null): boolean {
+  return normalizeCourierName(name).toLowerCase() === LOCAL_COURIER_NAME.toLowerCase();
+}
+
+/**
+ * Courier names an operator may choose for a channel: that channel's carriers plus "Local",
+ * which is valid on every platform because it is the warehouse's own transport.
+ *
+ * Pickers and the server-side courier policy use this. Carrier eligibility — Delhivery and
+ * Shiprocket booking, and rate comparison — keeps using getAllowedCouriersForChannel, so Local
+ * can never reach a carrier API or a rate card.
+ */
+export function getSelectableCouriersForChannel(channel?: string | null): string[] {
+  return [...getAllowedCouriersForChannel(channel), LOCAL_COURIER_NAME];
+}
+
+/** True when the courier is an external carrier needing a booking and an AWB; Local never is. */
+export function requiresCarrierBooking(name?: string | null): boolean {
+  const canonical = normalizeCourierName(name);
+  return canonical !== "" && !isLocalCourier(canonical);
+}
+
+/** Picker label: Local is flagged so operators know it carries no shipping label. */
+export function courierOptionLabel(name: string): string {
+  return isLocalCourier(name) ? `${name} (No Shipping Label)` : name;
 }
 
 /**
@@ -109,7 +141,7 @@ export function getEffectiveCourierPartner(
 ): string | null {
   if (courierPartner && courierPartner.trim() !== "") {
     const normalized = normalizeCourierName(courierPartner);
-    const allowed = getAllowedCouriersForChannel(channel);
+    const allowed = getSelectableCouriersForChannel(channel);
     return allowed.includes(normalized) ? normalized : courierPartner.trim();
   }
   return getDefaultCourierForChannel(channel);
@@ -136,7 +168,7 @@ export function resolveCourierForChannel(
 ): { ok: true; courier: string | null } | { ok: false; allowed: string[] } {
   const name = normalizeCourierName(requested ? String(requested) : "");
   if (!name) return { ok: true, courier: null };
-  const allowed = getAllowedCouriersForChannel(channel);
+  const allowed = getSelectableCouriersForChannel(channel);
   const match = allowed.find((c) => c.toLowerCase() === name.toLowerCase());
   return match ? { ok: true, courier: match } : { ok: false, allowed };
 }

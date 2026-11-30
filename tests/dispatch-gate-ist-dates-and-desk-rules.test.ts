@@ -261,7 +261,7 @@ describe("Courier names: one normaliser for both apps' spellings", () => {
     assert.deepEqual(resolveCourierForChannel("SWIGGY", "Delhivery"), { ok: true, courier: "Delhivery One" });
     assert.deepEqual(resolveCourierForChannel("FKSB_FLIPKART", "Ekart Logistics"), { ok: true, courier: "Ekart" });
     assert.equal(resolveCourierForChannel("AMAZON_VC", "Delhivery").ok, false);
-    assert.equal(resolveCourierForChannel("SWIGGY", "Local").ok, false);
+    assert.deepEqual(resolveCourierForChannel("SWIGGY", "Local"), { ok: true, courier: "Local" });
   });
 
   it("PATCH skips an unchanged courier in any spelling; drawer sends courier only when changed", () => {

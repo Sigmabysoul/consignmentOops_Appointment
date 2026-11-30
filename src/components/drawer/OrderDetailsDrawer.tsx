@@ -26,7 +26,7 @@ import { formatDateDisplay, formatDateTimeDisplay, formatDateInputValue } from "
 import { useToast } from "@/components/ui/Toast";
 import { BoxDimensionCopyHelper } from "@/components/booking/BoxDimensionCopyHelper";
 import { extractBoxDimensionGroups, formatCbm, summarizeCartons } from "@/lib/dimension-helper";
-import { isAmazonChannel, isFlipkartFbfOrFksb, getAllowedCouriersForChannel, isSameCourier } from "@/lib/courier-defaults";
+import { isAmazonChannel, isFlipkartFbfOrFksb, getAllowedCouriersForChannel, getSelectableCouriersForChannel, courierOptionLabel, isSameCourier } from "@/lib/courier-defaults";
 import { APP2_COURIER_MILESTONES, isDeliveredOrder, isOnAppointmentDesk } from "@/lib/order-filters";
 
 import { DelhiveryDrawerSection } from "@/components/delhivery/DelhiveryDrawerSection";
@@ -366,15 +366,15 @@ export function OrderDetailsDrawer({
                       <label className="ui-label">Courier partner</label>
                       <select value={courierPartner} onChange={(e) => setCourierPartner(e.target.value)} className="ui-select">
                         <option value="">Select courier partner...</option>
-                        {/* A courier set in the main app that this desk does not offer (e.g. "Local") is shown, kept as-is */}
-                        {courierPartner && !getAllowedCouriersForChannel(order?.channel).includes(courierPartner) && (
+                        {/* A courier spelling stored elsewhere that this list does not offer is shown, kept as-is */}
+                        {courierPartner && !getSelectableCouriersForChannel(order?.channel).includes(courierPartner) && (
                           <option value={courierPartner}>{courierPartner}</option>
                         )}
-                        {getAllowedCouriersForChannel(order?.channel).map((courierName) => {
+                        {getSelectableCouriersForChannel(order?.channel).map((courierName) => {
                           const isRec = isFlipkartFbfOrFksb(order?.channel) && courierName === "Ekart";
                           return (
                             <option key={courierName} value={courierName}>
-                              {courierName}
+                              {courierOptionLabel(courierName)}
                               {isRec ? " (Recommended)" : ""}
                             </option>
                           );
