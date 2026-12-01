@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { extractBoxDimensionGroups } from "@/lib/dimension-helper";
 import { getChannelAliases } from "@/lib/channel-aliases";
 import { getAppointmentNotesMap } from "@/lib/appointment-notes";
-import { getEffectiveCourierPartner, getCourierSpellings } from "@/lib/courier-defaults";
+import { getEffectiveCourierPartner, getCourierSpellings, getDefaultCourierForChannel } from "@/lib/courier-defaults";
 import {
   BOOKING_FILTER_CONDITIONS,
   APPOINTMENT_FILTER_CONDITIONS,
@@ -331,6 +331,11 @@ export async function GET(req: NextRequest) {
       ]);
     }
 
+    // The desks show a channel's only carrier (Amazon → Amazon ATS) as already chosen. Save it, so
+    // the main app and BoxTrace see the same courier instead of a blank (choosing the value the
+    // picker already shows never fired a save).
+    await persistDefaultCouriers(orders);
+
     // Fetch personal internal notes isolated to Appointment application (safe self-healing)
     const orderIds = orders.map((o) => o.id);
     const notesMap = await getAppointmentNotesMap(orderIds);
@@ -389,5 +394,49 @@ export async function GET(req: NextRequest) {
       { error: error.message || "Failed to fetch orders" },
       { status: 500 }
     );
+  }
+}
+
+async function persistDefaultCouriers(orders: Array<{ id: string; channel: string; roPoNumber: string; courierPartner: string | null }>) {
+  const byCourier = new Map<string, typeof orders>();
+  for (const o of orders) {
+    if (o.courierPartner && o.courierPartner.trim()) continue;
+    const def = getDefaultCourierForChannel(o.channel);
+    if (!def) continue;
+    byCourier.set(def, [...(byCourier.get(def) || []), o]);
+  }
+  for (const [courier, rows] of byCourier) {
+    try {
+      const saved = await db.$transaction(async (tx) => {
+        // Re-checked inside the transaction so a courier set meanwhile (in either app) is never overwritten
+        const stillEmpty = await tx.consignmentOrder.findMany({
+          where: { id: { in: rows.map((r) => r.id) }, OR: [{ courierPartner: null }, { courierPartner: "" }] },
+          select: { id: true, channel: true, roPoNumber: true },
+        });
+        if (stillEmpty.length === 0) return [];
+        await tx.consignmentOrder.updateMany({
+          where: { id: { in: stillEmpty.map((r) => r.id) }, OR: [{ courierPartner: null }, { courierPartner: "" }] },
+          data: { courierPartner: courier, updatedAt: new Date() },
+        });
+        await tx.auditLog.createMany({
+          data: stillEmpty.map((r) => ({
+            orderId: r.id,
+            userId: null,
+            userName: "System",
+            userRole: null,
+            action: "UPDATE",
+            fieldChanged: "courierPartner",
+            oldValue: "(none)",
+            newValue: courier,
+            metadata: { app: "Appointment Management", source: "channel default courier", channel: r.channel, roPoNumber: r.roPoNumber },
+          })),
+        });
+        return stillEmpty.map((r) => r.id);
+      });
+      const savedIds = new Set(saved);
+      for (const r of rows) if (savedIds.has(r.id)) r.courierPartner = courier;
+    } catch (e) {
+      console.error("[orders] could not save default courier:", e);
+    }
   }
 }

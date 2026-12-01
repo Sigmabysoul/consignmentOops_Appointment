@@ -15,6 +15,7 @@ import {
 } from "@/lib/order-documents";
 import { invoicePoMismatch, readTaxInvoiceText, looksLikeTaxInvoice } from "@/lib/tax-invoice-reader";
 import { pdfToLayoutText } from "@/lib/server/pdf-text";
+import { syncInvoiceFromDocuments } from "@/lib/server/invoice-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const order = await loadVisibleOrder(id, user);
     if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
+    // An invoice uploaded in the main app is read here once, so the booking desk has its value.
+    const invoice = await syncInvoiceFromDocuments(id).catch((e) => {
+      console.error("[documents] invoice sync failed:", e);
+      return null;
+    });
+
     const docTypes = DOCUMENT_SLOTS.flatMap((s) => s.docTypes);
     const docs = await db.orderDocument.findMany({
       where: { orderId: id, docType: { in: docTypes } },
@@ -86,6 +93,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       documents: docs.map((d) => toView(id, d)).filter(Boolean),
       // Only the count: the AWBs themselves are scan targets and never reach the browser
       shippingLabelBarcodeCount: Array.isArray(barcodes) ? barcodes.length : 0,
+      invoice,
     });
   } catch (error: any) {
     console.error("[documents] list failed:", error);

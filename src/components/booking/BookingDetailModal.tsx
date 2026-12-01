@@ -37,7 +37,7 @@ import { ShiprocketQuoteCard } from "@/components/shiprocket/ShiprocketQuoteCard
 import { ShiprocketBookingModal } from "@/components/shiprocket/ShiprocketBookingModal";
 import { useShiprocketStatus } from "@/components/shiprocket/shiprocket-client";
 import { SHIPROCKET_COURIER_NAME, type ShiprocketQuote } from "@/lib/shiprocket-types";
-import { isAmazonChannel, isFlipkartFbfOrFksb } from "@/lib/courier-defaults";
+import { isAmazonChannel, isFlipkartFbfOrFksb, isLocalCourier, LOCAL_COURIER_NAME } from "@/lib/courier-defaults";
 import {
   ALL_STATES,
   OmDeliveryInput,
@@ -121,6 +121,32 @@ export function BookingDetailModal({
     setInvoiceSource(getOrderInvoiceSource(order));
     setInvoiceProblem(null);
   }, [order, isOpen]);
+
+  // A tax invoice uploaded in the main app is stored only as a document: ask the server to read
+  // it, so the operator is not asked to upload the same invoice twice.
+  const orderId = order?.id;
+  const hasInvoiceOnOrder = !!getOrderInvoiceSource(order);
+  useEffect(() => {
+    if (!isOpen || !orderId || hasInvoiceOnOrder) return;
+    let alive = true;
+    fetch(`/api/orders/${orderId}/documents`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!alive) return;
+        const inv = data?.invoice;
+        if (inv && typeof inv.value === "number" && inv.value > 0) {
+          setInvoiceValue(Number(inv.value.toFixed(2)));
+          setInvoiceSource({ number: inv.number ?? null, fileName: inv.fileName ?? null });
+          setInvoiceProblem(null);
+        } else if (inv?.problem) {
+          setInvoiceProblem(inv.problem);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [isOpen, orderId, hasInvoiceOnOrder]);
 
   // Load the saved rate cards / zone map / ODA matrix / per-courier presets every time the
   // modal opens, so edits made in Shipping Presets are what the quotes use.
@@ -502,6 +528,34 @@ export function BookingDetailModal({
               else void handleAssignCarrier(carrier.name);
             }}
           />
+
+          {/* Local: our own vehicle. Valid on every platform, no rate card, no carrier booking, no AWB. */}
+          <div className="ui-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <Truck className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-slate-800">
+                  {LOCAL_COURIER_NAME} transport
+                  <span className="ml-1.5 font-normal text-slate-500">· No Shipping Label</span>
+                </p>
+                <p className="ui-muted">Our own vehicle. No carrier booking or AWB; BoxTrace skips the label scan.</p>
+              </div>
+            </div>
+            {isLocalCourier(order.courierPartner) ? (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
+                <Check className="h-3.5 w-3.5" /> Assigned
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleAssignCarrier(LOCAL_COURIER_NAME)}
+                disabled={isAssigning !== null}
+                className="ui-btn-secondary shrink-0 px-3 py-1.5 text-xs"
+              >
+                {isAssigning === LOCAL_COURIER_NAME ? "Assigning…" : "Assign Local"}
+              </button>
+            )}
+          </div>
 
           {/* Live carrier APIs. Delhivery without credentials is priced from its rate card above. */}
           {!stateMissing && showShiprocket && (

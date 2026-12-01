@@ -417,6 +417,21 @@ export async function PATCH(
       if (Object.keys(dataToUpdate).length > 0) {
         dataToUpdate.updatedAt = new Date();
         updated = await tx.consignmentOrder.update({ where: { id }, data: dataToUpdate, include });
+
+        // A multi-product RO can be stored as several rows. The main app merges them and shows the
+        // newest row's courier, so a courier set on one row only would never appear there: keep
+        // every live row of the same RO on the same courier.
+        if (dataToUpdate.courierPartner !== undefined) {
+          await tx.consignmentOrder.updateMany({
+            where: {
+              id: { not: id },
+              channel: existing.channel,
+              roPoNumber: existing.roPoNumber,
+              NOT: [{ isDeleted: true }, { isArchived: true }],
+            },
+            data: { courierPartner: dataToUpdate.courierPartner, updatedAt: new Date() },
+          });
+        }
       } else {
         updated = await tx.consignmentOrder.findUniqueOrThrow({ where: { id }, include });
       }
