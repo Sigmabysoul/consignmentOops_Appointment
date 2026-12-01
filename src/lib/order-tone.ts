@@ -204,6 +204,33 @@ export function stageFromStatus(status: unknown): OrderStage {
   return "processing";
 }
 
+/** Stages at which the shipment is no longer in the warehouse. */
+const LEFT_WAREHOUSE_STAGES = new Set<OrderStage>(["transit", "delivered", "grn", "cancelled", "archived"]);
+
+export interface LeftWarehouseInput {
+  status?: string | null;
+  pickupDone?: boolean | null;
+  isArchived?: boolean | null;
+  customData?: unknown;
+}
+
+/**
+ * True once an order has physically left the building: In Transit or any later stage
+ * (Delivered, GRN Issue, Cancelled, Archived), or picked up / archived.
+ *
+ * Single source of truth for "the warehouse is done holding things for this order", including the
+ * clear bag it occupied: that bag comes back and can be assigned to another consignment.
+ * Note that Packed / Final Packed is NOT included: those cartons are still on the floor with their
+ * bag sealed to them.
+ */
+export function hasLeftWarehouse(order: LeftWarehouseInput | null | undefined): boolean {
+  if (!order) return false;
+  if (order.isArchived === true || order.pickupDone === true) return true;
+  if (LEFT_WAREHOUSE_STAGES.has(stageFromStatus(order.status))) return true;
+  const fulfilment = String((order.customData as any)?.fulfilmentStatus || "").toLowerCase().trim();
+  return fulfilment === "dispatched" || fulfilment === "in transit" || fulfilment === "delivered";
+}
+
 /** Tone for a plain status chip (lifecycle, fulfilment or printing wording). */
 export function getStatusTone(status: unknown): Tone {
   const s = norm(status);
