@@ -48,11 +48,11 @@ export function getChannelAliases(channel: unknown): string[] {
   if (norm === "BLINKIT_STO" || norm === "BLINKIT") {
     [
       "BLINKIT_STO",
-      "BLINKIT STO",
+      "Blinkit",
       "BLINKIT-STO",
       "blinkit_sto",
-      "blinkit sto",
-      "Blinkit STO",
+      "Blinkit",
+      "Blinkit",
       "BLINKIT",
       "blinkit",
       "Blinkit",

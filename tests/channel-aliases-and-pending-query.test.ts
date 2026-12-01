@@ -16,7 +16,7 @@ describe("Channel Aliases and Normalization Suite", () => {
     const blinkitAliases = getChannelAliases("BLINKIT_STO");
     assert.ok(blinkitAliases.includes("BLINKIT"));
     assert.ok(blinkitAliases.includes("BLINKIT_STO"));
-    assert.ok(blinkitAliases.includes("Blinkit STO"));
+    assert.ok(blinkitAliases.includes("Blinkit"));
     assert.ok(blinkitAliases.includes("blinkit"));
 
     const fkAliases = getChannelAliases("FLIPKART_MINUTES");

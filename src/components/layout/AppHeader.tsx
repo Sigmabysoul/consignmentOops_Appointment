@@ -27,7 +27,7 @@ interface PlatformDef {
 const PLATFORMS: PlatformDef[] = [
   { code: "ALL", name: "All channels", dot: "bg-slate-400" },
   { code: "SWIGGY", name: "Swiggy Instamart", dot: "bg-orange-500" },
-  { code: "BLINKIT_STO", name: "Blinkit STO", dot: "bg-yellow-400" },
+  { code: "BLINKIT_STO", name: "Blinkit", dot: "bg-yellow-400" },
   { code: "FLIPKART_MINUTES", name: "Flipkart Minutes", dot: "bg-blue-600" },
   { code: "FLIPKART_FBF", name: "Flipkart FBF", dot: "bg-sky-500" },
   { code: "FKSB_FLIPKART", name: "FKSB Flipkart", dot: "bg-indigo-500" },

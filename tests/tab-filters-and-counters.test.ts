@@ -150,12 +150,12 @@ describe("Tab Filters and Scope Counters Verification", () => {
       // In booking section:
       assert.strictEqual(bookingOrders.length, 1, "Only Blinkit order has packaging slip printed and not in-transit");
       assert.strictEqual(bookingChannelCounts["AMAZON_VC"] || 0, 0, "Amazon VC booking counter MUST be 0");
-      assert.strictEqual(bookingChannelCounts["BLINKIT_STO"] || 0, 1, "Blinkit STO booking counter is 1");
+      assert.strictEqual(bookingChannelCounts["BLINKIT_STO"] || 0, 1, "Blinkit booking counter is 1");
 
       // In appointment section:
       assert.strictEqual(appointmentOrders.length, 1, "Only the in-transit Amazon VC order is in appointment");
       assert.strictEqual(appointmentChannelCounts["AMAZON_VC"] || 0, 1, "Amazon VC appointment counter is 1");
-      assert.strictEqual(appointmentChannelCounts["BLINKIT_STO"] || 0, 0, "Blinkit STO appointment counter is 0");
+      assert.strictEqual(appointmentChannelCounts["BLINKIT_STO"] || 0, 0, "Blinkit appointment counter is 0");
     });
 
     it("3.3 Header counter selection logic matches activeView", () => {
