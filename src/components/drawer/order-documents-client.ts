@@ -2,6 +2,11 @@ import type { DocumentSlotConfig } from "@/lib/order-documents";
 
 export type UploadTone = "success" | "info" | "error";
 
+/** "891745245447" → "8917 4524 5447", the way the e-way bill portal prints it. */
+export function formatEwayBillNumber(n: string): string {
+  return n.replace(/(\d{4})(?=\d)/g, "$1 ");
+}
+
 export interface UploadOutcome {
   ok: boolean;
   message: string;
@@ -69,6 +74,14 @@ export async function uploadOrderDocument(orderId: string, slot: DocumentSlotCon
     if (slot.slot === "APPOINTMENT_SLIP") {
       const { message, tone } = appointmentSlipMessage(data.appointmentSlip);
       return { ok: true, message, tone, orderChanged: (data.appointmentSlip?.updatedFields || []).length > 0 };
+    }
+    if (slot.slot === "EWAY_BILL" && data.ewayBill) {
+      const eb = data.ewayBill;
+      if (typeof eb.number === "string") {
+        const until = eb.validUntil ? `, valid until ${eb.validUntil}` : "";
+        return { ok: true, orderChanged: true, tone: "success", message: `E-way bill ${formatEwayBillNumber(eb.number)}${until} saved for bookings` };
+      }
+      return { ok: true, orderChanged: false, tone: "info", message: `E-way bill uploaded. ${eb.problem || "Its number could not be read."}` };
     }
     if (slot.slot === "TAX_INVOICE" && data.invoice) {
       const inv = data.invoice;

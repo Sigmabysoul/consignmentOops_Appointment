@@ -7,7 +7,7 @@ import { DOCUMENT_SLOTS, DocumentSlot, DocumentSlotConfig, OrderDocumentView } f
 import { isOnAppointmentDesk } from "@/lib/order-filters";
 import { formatDateTimeDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
-import { uploadOrderDocument } from "@/components/drawer/order-documents-client";
+import { formatEwayBillNumber, uploadOrderDocument } from "@/components/drawer/order-documents-client";
 
 const SLOT_ICONS: Record<DocumentSlot, React.ComponentType<{ className?: string }>> = {
   TAX_INVOICE: FileText,
@@ -40,6 +40,7 @@ export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }
   const { showToast } = useToast();
   const [docs, setDocs] = useState<OrderDocumentView[]>([]);
   const [labelCount, setLabelCount] = useState(0);
+  const [ewayNumber, setEwayNumber] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState<DocumentSlot | null>(null);
@@ -54,6 +55,7 @@ export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }
       if (!res.ok) throw new Error(data.error || "Failed to load documents");
       setDocs(data.documents || []);
       setLabelCount(Number(data.shippingLabelBarcodeCount) || 0);
+      setEwayNumber(typeof data.ewayBillNumber === "string" ? data.ewayBillNumber : null);
     } catch (err: any) {
       setLoadError(err.message || "Failed to load documents");
     } finally {
@@ -144,6 +146,11 @@ export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }
                       <span className="ui-chip">Optional</span>
                     ) : (
                       <span className="ui-chip border-amber-200 bg-amber-50 text-amber-800">Missing</span>
+                    )}
+                    {slot.slot === "EWAY_BILL" && ewayNumber && (
+                      <span className="ui-chip ui-mono" title="Filled into booking forms">
+                        EWB {formatEwayBillNumber(ewayNumber)}
+                      </span>
                     )}
                     {slot.slot === "SHIPPING_LABEL" && labelCount > 0 && (
                       <span className="ui-chip">

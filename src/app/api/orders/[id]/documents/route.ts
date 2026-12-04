@@ -16,6 +16,7 @@ import {
 import { invoicePoMismatch, readTaxInvoiceText, looksLikeTaxInvoice } from "@/lib/tax-invoice-reader";
 import { pdfToLayoutText } from "@/lib/server/pdf-text";
 import { syncInvoiceFromDocuments } from "@/lib/server/invoice-sync";
+import { ewayBillNumberOnFile, mentionsEwayBill, readEwayBillText } from "@/lib/eway-bill-reader";
 
 export const dynamic = "force-dynamic";
 
@@ -93,6 +94,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       documents: docs.map((d) => toView(id, d)).filter(Boolean),
       // Only the count: the AWBs themselves are scan targets and never reach the browser
       shippingLabelBarcodeCount: Array.isArray(barcodes) ? barcodes.length : 0,
+      ewayBillNumber: ewayBillNumberOnFile(custom),
       invoice,
     });
   } catch (error: any) {
@@ -255,6 +257,28 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       // E-way bill / docket paper: kept with the order so both apps can open it
       const buffer = Buffer.from(await f.arrayBuffer());
       const docId = crypto.randomUUID();
+
+      // E-way bill: read its 12-digit number so booking forms are filled without typing it.
+      const isEway = slot.slot === "EWAY_BILL";
+      const isPdf = fileName.toLowerCase().endsWith(".pdf");
+      const ewayText = isEway && isPdf ? await pdfToLayoutText(buffer) : null;
+      if (ewayText && ewayText.trim().length > 40 && !mentionsEwayBill(ewayText)) {
+        return NextResponse.json(
+          { error: "This file does not look like an e-way bill (it never mentions one). Check you picked the right file.", code: "NOT_AN_EWAY_BILL" },
+          { status: 422 }
+        );
+      }
+      const ewayRead = ewayText ? readEwayBillText(ewayText) : null;
+      const ewayProblem = !isEway
+        ? null
+        : !isPdf
+        ? "The e-way bill is an image, so its number could not be read. Type it in the booking form, or upload the PDF."
+        : !ewayText
+        ? "No text could be read from this PDF (it may be a scan). Type the number in the booking form."
+        : !ewayRead?.number
+        ? "The 12-digit e-way bill number could not be found in this PDF."
+        : null;
+
       const doc = await db.$transaction(async (tx) => {
         const previous = await tx.orderDocument.findFirst({
           where: { orderId: id, docType: { in: slot.docTypes } },
@@ -278,6 +302,42 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           },
           select: { id: true, docType: true, fileName: true, fileUrl: true, fileSize: true, createdAt: true, uploadedByName: true, blob: { select: { documentId: true } } },
         });
+        if (isEway && ewayRead?.number) {
+          const current = await tx.consignmentOrder.findUnique({ where: { id }, select: { customData: true } });
+          const custom = ((current?.customData as Record<string, unknown> | null) || {}) as Record<string, any>;
+          const previousNumber = custom.ewayBill?.number ?? null;
+          await tx.consignmentOrder.update({
+            where: { id },
+            data: {
+              customData: {
+                ...custom,
+                ewayBill: {
+                  number: ewayRead.number,
+                  validUntil: ewayRead.validUntil,
+                  documentId: docId,
+                  fileName,
+                  readAt: new Date().toISOString(),
+                  readBy: actor,
+                },
+              },
+            },
+          });
+          if (previousNumber !== ewayRead.number) {
+            await tx.auditLog.create({
+              data: {
+                orderId: id,
+                userId: user.id,
+                userName: actor,
+                userRole: null,
+                action: "UPDATE",
+                fieldChanged: "ewayBillNumber",
+                oldValue: previousNumber ? String(previousNumber) : "(none)",
+                newValue: ewayRead.number,
+                metadata: { app: "Appointment Management", source: "e-way bill", fileName },
+              },
+            });
+          }
+        }
         await tx.auditLog.create({
           data: {
             orderId: id,
@@ -285,7 +345,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
             userName: actor,
             userRole: null,
             action: "UPDATE",
-            fieldChanged: slot.slot === "EWAY_BILL" ? "ewayBill" : "docketPaper",
+            fieldChanged: isEway ? "ewayBill" : "docketPaper",
             oldValue: previous?.fileName || "(none)",
             newValue: fileName,
             metadata: { app: "Appointment Management", channel: order.channel, roPoNumber: order.roPoNumber },
@@ -293,7 +353,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         });
         return created;
       });
-      return NextResponse.json({ success: true, document: toView(id, doc) });
+      return NextResponse.json({
+        success: true,
+        document: toView(id, doc),
+        ...(isEway
+          ? { ewayBill: { number: ewayRead?.number ?? null, validUntil: ewayRead?.validUntil ?? null, problem: ewayProblem } }
+          : {}),
+      });
     }
 
     // Shipping label / appointment slip → main consignment app (same parsing + permission checks as there)

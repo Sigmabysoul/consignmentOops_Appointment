@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { ewayBillNumberOnFile } from "@/lib/eway-bill-reader";
 import { detectCityFromOrder } from "@/lib/order-logistics-autofill";
 import { channelsMatch } from "@/lib/channel-aliases";
 import { AlertCircle, CheckCircle2, ExternalLink, Plus, Rocket, Trash2, X } from "lucide-react";
@@ -97,7 +98,8 @@ export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg,
     setPickupDate(order.pickupDate ? formatDateInputValue(order.pickupDate) : "");
     const first = rec.order?.carriers?.[0];
     setCarrierKey(first ? `${first.deliveryPartnerId}:${first.modeId}` : "");
-    setEwayBill(rec.shipment?.ewayBillNo ?? "");
+    // Filled from an uploaded e-way bill (or the invoice) so it need not be typed
+    setEwayBill(rec.shipment?.ewayBillNo ?? ewayBillNumberOnFile(order.customData) ?? "");
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, order.id]);
