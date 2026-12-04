@@ -37,7 +37,7 @@ function fromCustom(inv: any): InvoiceSyncResult | null {
 export async function syncInvoiceFromDocuments(orderId: string): Promise<InvoiceSyncResult | null> {
   const order = await db.consignmentOrder.findUnique({
     where: { id: orderId },
-    select: { id: true, roPoNumber: true, channel: true, customData: true },
+    select: { id: true, roPoNumber: true, channel: true, customData: true, invoiceNo: true },
   });
   if (!order) return null;
   const custom = ((order.customData as Record<string, any> | null) || {}) as Record<string, any>;
@@ -85,10 +85,13 @@ export async function syncInvoiceFromDocuments(orderId: string): Promise<Invoice
   }
 
   const { invoiceReadAttempt: _drop, ...rest } = custom;
+  // Fill the order's invoice number from the invoice, but never overwrite one already entered.
+  const fillInvoiceNo = !order.invoiceNo?.trim() && read.invoiceNumber ? read.invoiceNumber.trim() : null;
   await db.$transaction([
     db.consignmentOrder.update({
       where: { id: orderId },
       data: {
+        ...(fillInvoiceNo ? { invoiceNo: fillInvoiceNo } : {}),
         customData: {
           ...rest,
           invoice: {

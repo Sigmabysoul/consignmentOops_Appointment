@@ -172,6 +172,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         ? "The invoice total could not be found in this PDF."
         : null;
       const applyValue = !invoiceProblem && read?.invoiceValue != null;
+      // The invoice number goes to the order's invoiceNo (shown in the main app) whenever it was read
+      // and the invoice is for this PO, even if its total could not be read.
+      const invoiceNumber = read?.invoiceNumber && !poMismatch ? read.invoiceNumber.trim() : null;
 
       const doc = await db.$transaction(async (tx) => {
         const created = await tx.orderDocument.create({
@@ -192,6 +195,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           },
           select: { id: true, docType: true, fileName: true, fileUrl: true, fileSize: true, createdAt: true, uploadedByName: true, blob: { select: { documentId: true } } },
         });
+        if (invoiceNumber) {
+          const current = await tx.consignmentOrder.findUnique({ where: { id }, select: { invoiceNo: true } });
+          if ((current?.invoiceNo || "").trim() !== invoiceNumber) {
+            await tx.consignmentOrder.update({ where: { id }, data: { invoiceNo: invoiceNumber } });
+            await tx.auditLog.create({
+              data: {
+                orderId: id,
+                userId: user.id,
+                userName: actor,
+                userRole: null,
+                action: "UPDATE",
+                fieldChanged: "invoiceNo",
+                oldValue: current?.invoiceNo || "(none)",
+                newValue: invoiceNumber,
+                metadata: { app: "Appointment Management", source: "tax invoice", fileName },
+              },
+            });
+          }
+        }
         if (applyValue && read) {
           const current = await tx.consignmentOrder.findUnique({ where: { id }, select: { customData: true } });
           const custom = ((current?.customData as Record<string, unknown> | null) || {}) as Record<string, any>;

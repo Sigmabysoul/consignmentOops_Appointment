@@ -59,3 +59,17 @@ describe("Docket ID", () => {
     assert.ok(drawer.includes("Docket ID"));
   });
 });
+
+describe("Tax invoice number reaches the main app", () => {
+  it("an uploaded invoice writes its number to the order's invoiceNo (unless it is for another PO)", () => {
+    const route = read("src/app/api/orders/[id]/documents/route.ts");
+    assert.ok(route.includes("const invoiceNumber = read?.invoiceNumber && !poMismatch ? read.invoiceNumber.trim() : null;"));
+    assert.ok(route.includes("data: { invoiceNo: invoiceNumber }"));
+    assert.ok(route.includes('fieldChanged: "invoiceNo"'));
+  });
+  it("an invoice read in the background fills invoiceNo only when it is empty", () => {
+    const sync = read("src/lib/server/invoice-sync.ts");
+    assert.ok(sync.includes("!order.invoiceNo?.trim() && read.invoiceNumber"));
+    assert.ok(sync.includes("...(fillInvoiceNo ? { invoiceNo: fillInvoiceNo } : {}),"));
+  });
+});

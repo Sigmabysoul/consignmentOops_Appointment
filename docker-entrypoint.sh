@@ -22,5 +22,19 @@ if [ -f "./prisma/schema.prisma" ]; then
   # alter or drop consignment tables.
 fi
 
+# Columns this app reads that the consignment app adds through its migrations. If this app is
+# deployed first (or the consignment app's migrate deploy failed), Prisma's order queries fail with
+# "column ... does not exist" and the desk shows "Failed to load orders". Only additive,
+# idempotent ADD COLUMN IF NOT EXISTS statements belong here; never drop or alter anything.
+echo "🛡️ [Appointment] Ensuring shared columns exist..."
+node -e '
+  const { PrismaClient } = require("@prisma/client");
+  const prisma = new PrismaClient();
+  prisma.$executeRawUnsafe(`ALTER TABLE "ConsignmentOrder" ADD COLUMN IF NOT EXISTS "docketId" TEXT`)
+    .then(() => console.log("   docketId column present"))
+    .catch((e) => console.warn("   Could not verify docketId column:", e && e.message))
+    .finally(() => prisma.$disconnect());
+' || true
+
 echo "✅ [Appointment] Initialization complete. Launching server on port ${PORT:-3001}..."
 exec "$@"
