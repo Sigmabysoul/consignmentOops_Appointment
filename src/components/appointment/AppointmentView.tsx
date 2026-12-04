@@ -13,6 +13,7 @@ import { formatDateDisplay, formatDateInputValue } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
 import { DelhiveryTrackingRefresh, DelhiveryTrackingTag } from "@/components/delhivery/DelhiveryTrackingTag";
 import { MarkDeliveredModal } from "@/components/delivery/MarkDeliveredModal";
+import { AppointmentUploadMenu } from "@/components/appointment/AppointmentUploadMenu";
 import { ShiprocketTrackingRefresh, ShiprocketTrackingTag } from "@/components/shiprocket/ShiprocketTrackingTag";
 import { getPodRecord, podFileUrl } from "@/lib/pod";
 import {
@@ -462,6 +463,13 @@ export function AppointmentView({
                               <Edit2 className="h-3 w-3" />
                               <span>Details</span>
                             </button>
+
+                            <AppointmentUploadMenu
+                              order={order}
+                              isDelivered={isDelivered}
+                              onMarkDelivered={() => handleMarkDelivered(order)}
+                              onOrderUpdated={onOrderUpdated}
+                            />
 
                             {/* Direct link to Main Consignment App */}
                             <a

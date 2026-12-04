@@ -6,7 +6,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { DOCUMENT_SLOTS, isAcceptedForSlot, slotConfig, slotForDocType, safeFileName } from "../src/lib/order-documents";
+import { APPOINTMENT_UPLOAD_SLOTS, DOCUMENT_SLOTS, isAcceptedForSlot, slotConfig, slotForDocType, safeFileName } from "../src/lib/order-documents";
+import { appointmentSlipMessage } from "../src/components/drawer/order-documents-client";
 
 const read = (p: string) => fs.readFileSync(path.join(process.cwd(), p), "utf8");
 
@@ -17,13 +18,35 @@ describe("Order document slots", () => {
     assert.equal(slotForDocType("SHIPPING_LABEL"), "SHIPPING_LABEL");
     assert.equal(slotForDocType("LABEL"), "SHIPPING_LABEL");
     assert.equal(slotForDocType("POD"), "POD");
+    assert.equal(slotForDocType("APPOINTMENT_SLIP"), "APPOINTMENT_SLIP");
+    assert.equal(slotForDocType("EWAY_BILL"), "EWAY_BILL");
+    assert.equal(slotForDocType("e_way_bill"), "EWAY_BILL");
+    assert.equal(slotForDocType("DOCKET"), "DOCKET");
     assert.equal(slotForDocType("RO_PO"), null);
+    assert.equal(slotForDocType("PACKAGING_SLIP"), null);
   });
   it("checks file types per slot and sanitises names", () => {
     assert.equal(isAcceptedForSlot(slotConfig("SHIPPING_LABEL")!, "label.pdf"), true);
     assert.equal(isAcceptedForSlot(slotConfig("SHIPPING_LABEL")!, "label.exe"), false);
     assert.equal(safeFileName("../../etc/passwd"), ".._.._etc_passwd");
-    assert.equal(DOCUMENT_SLOTS.length, 3);
+    assert.equal(DOCUMENT_SLOTS.length, 6);
+    assert.equal(new Set(DOCUMENT_SLOTS.flatMap((d) => d.docTypes)).size, DOCUMENT_SLOTS.flatMap((d) => d.docTypes).length, "no doc type fills two slots");
+  });
+  it("the appointment desk offers slip (optional), e-way bill, docket paper and POD", () => {
+    assert.deepEqual(APPOINTMENT_UPLOAD_SLOTS, ["APPOINTMENT_SLIP", "EWAY_BILL", "DOCKET", "POD"]);
+    assert.equal(slotConfig("APPOINTMENT_SLIP")!.optional, true);
+    assert.ok(!slotConfig("EWAY_BILL")!.optional && !slotConfig("DOCKET")!.optional);
+    assert.equal(slotConfig("APPOINTMENT_SLIP")!.storage, "main-app");
+    assert.equal(slotConfig("EWAY_BILL")!.storage, "local");
+    assert.equal(slotConfig("DOCKET")!.storage, "local");
+    assert.equal(slotConfig("POD")!.storage, "mark-delivered");
+  });
+  it("reports what an appointment slip filled", () => {
+    assert.equal(appointmentSlipMessage({ updatedFields: ["appointmentId", "appointmentDate"] }).tone, "success");
+    const partial = appointmentSlipMessage({ updatedFields: ["appointmentDate"], unreadFields: ["appointmentSlot"] });
+    assert.equal(partial.tone, "info");
+    assert.ok(partial.message.includes("filled date") && partial.message.includes("could not read slot"));
+    assert.equal(appointmentSlipMessage(null).message, "Appointment slip uploaded");
   });
 });
 
@@ -37,10 +60,16 @@ describe("Documents API", () => {
   });
   it("POD is never uploaded here (Mark Delivered owns it)", () => {
     assert.ok(list.includes("POD_VIA_MARK_DELIVERED"));
+    assert.ok(list.includes('slot.storage === "mark-delivered"'));
+  });
+  it("appointment slips go to the main app's slip reader; e-way bills and dockets are stored here", () => {
+    assert.ok(list.includes("/api/documents/parse-and-upload"));
+    assert.ok(list.includes("appointmentSlip: {"));
+    assert.ok(list.includes('slot.storage === "local"') && list.includes("blob: { create: { data: buffer } }"));
   });
   it("shipping labels go to the main app and their AWBs never reach the browser", () => {
     assert.ok(list.includes("`${consignmentAppUrl()}/api/documents`"));
-    assert.ok(list.includes('forward.append("docType", "SHIPPING_LABEL")'));
+    assert.ok(list.includes('forward.append("docType", slot.docTypes[0])'));
     assert.ok(list.includes("extractedBarcodeCount"));
     assert.ok(!/extractedBarcodes:\s*data/.test(list), "raw barcodes are not passed back");
     assert.ok(list.includes("shippingLabelBarcodeCount"));
@@ -59,6 +88,12 @@ describe("Redesigned booking UI", () => {
   it("booking and appointment desks stay sheets (the card layout was rolled back by request)", () => {
     assert.ok(read("src/components/booking/BookingView.tsx").includes("<table"));
     assert.ok(read("src/components/appointment/AppointmentView.tsx").includes("<table"));
+  });
+  it("appointment desk rows have the Upload menu", () => {
+    const view = read("src/components/appointment/AppointmentView.tsx");
+    const menu = read("src/components/appointment/AppointmentUploadMenu.tsx");
+    assert.ok(view.includes("<AppointmentUploadMenu"));
+    assert.ok(menu.includes("APPOINTMENT_UPLOAD_SLOTS.map") && menu.includes("onMarkDelivered()"));
   });
   it("the drawer has a Documents tab", () => {
     const drawer = read("src/components/drawer/OrderDetailsDrawer.tsx");

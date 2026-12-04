@@ -577,7 +577,7 @@ export function OrderDetailsDrawer({
             </form>
           ) : activeTab === "documents" ? (
             <div className="p-5">
-              <OrderDocumentsSection order={current} onMarkDelivered={() => setPodFormOpen(true)} />
+              <OrderDocumentsSection order={current} onMarkDelivered={() => setPodFormOpen(true)} onOrderUpdated={onOrderUpdated} />
             </div>
           ) : (
             /* Activity history timeline */

@@ -102,9 +102,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 }
 
 /**
- * POST multipart { file, slot } — upload a tax invoice (stored here) or a courier shipping label
- * (forwarded to the main app, which extracts the box AWBs for BoxTrace). POD goes through
- * Mark Delivered, never through this route.
+ * POST multipart { file, slot } — upload one order document:
+ * - tax invoice, e-way bill, docket paper: stored here (OrderDocument + DocumentBlob);
+ * - courier shipping label: forwarded to the main app, which extracts the box AWBs for BoxTrace;
+ * - appointment slip: forwarded to the main app, which reads the appointment ID / date / slot.
+ * POD goes through Mark Delivered, never through this route.
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -119,7 +121,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const form = await req.formData();
     const slot = slotConfig(String(form.get("slot") || ""));
     if (!slot) return NextResponse.json({ error: "Unknown document type." }, { status: 400 });
-    if (slot.slot === "POD") {
+    if (slot.storage === "mark-delivered") {
       return NextResponse.json(
         { error: "Upload the POD with Mark Delivered: it records the delivery and the proof together.", code: "POD_VIA_MARK_DELIVERED" },
         { status: 400 }
@@ -129,7 +131,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const file = form.get("file");
     if (!file || typeof file === "string") return NextResponse.json({ error: "Attach a file." }, { status: 400 });
     const f = file as File;
-    const fileName = safeFileName(f.name, slot.slot === "TAX_INVOICE" ? "invoice.pdf" : "label.pdf");
+    const fileName = safeFileName(f.name, `${slot.slot.toLowerCase()}.pdf`);
     if (f.size === 0) return NextResponse.json({ error: "The file is empty." }, { status: 400 });
     if (f.size > MAX_DOCUMENT_BYTES) {
       return NextResponse.json({ error: `File is too large. Maximum size is ${MAX_DOCUMENT_BYTES / (1024 * 1024)} MB.` }, { status: 413 });
@@ -249,7 +251,52 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       });
     }
 
-    // Courier shipping label → main consignment app (same extraction + permission checks as there)
+    if (slot.storage === "local") {
+      // E-way bill / docket paper: kept with the order so both apps can open it
+      const buffer = Buffer.from(await f.arrayBuffer());
+      const docId = crypto.randomUUID();
+      const doc = await db.$transaction(async (tx) => {
+        const previous = await tx.orderDocument.findFirst({
+          where: { orderId: id, docType: { in: slot.docTypes } },
+          orderBy: { createdAt: "desc" },
+          select: { fileName: true },
+        });
+        const created = await tx.orderDocument.create({
+          data: {
+            id: docId,
+            orderId: id,
+            roPoNumber: order.roPoNumber,
+            channel: order.channel,
+            docType: slot.docTypes[0],
+            fileName,
+            fileUrl: `/api/documents/${docId}/file`,
+            fileSize: buffer.length,
+            mimeType: f.type || null,
+            uploadedById: user.id,
+            uploadedByName: actor,
+            blob: { create: { data: buffer } },
+          },
+          select: { id: true, docType: true, fileName: true, fileUrl: true, fileSize: true, createdAt: true, uploadedByName: true, blob: { select: { documentId: true } } },
+        });
+        await tx.auditLog.create({
+          data: {
+            orderId: id,
+            userId: user.id,
+            userName: actor,
+            userRole: null,
+            action: "UPDATE",
+            fieldChanged: slot.slot === "EWAY_BILL" ? "ewayBill" : "docketPaper",
+            oldValue: previous?.fileName || "(none)",
+            newValue: fileName,
+            metadata: { app: "Appointment Management", channel: order.channel, roPoNumber: order.roPoNumber },
+          },
+        });
+        return created;
+      });
+      return NextResponse.json({ success: true, document: toView(id, doc) });
+    }
+
+    // Shipping label / appointment slip → main consignment app (same parsing + permission checks as there)
     const token =
       req.cookies.get("appointment_session")?.value ||
       req.cookies.get("consignment_session")?.value ||
@@ -258,14 +305,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const forward = new FormData();
     forward.append("file", new File([await f.arrayBuffer()], fileName, { type: f.type || "application/pdf" }));
-    forward.append("docType", "SHIPPING_LABEL");
+    const isLabel = slot.slot === "SHIPPING_LABEL";
+    forward.append("docType", slot.docTypes[0]);
     forward.append("orderId", id);
     forward.append("channel", order.channel);
     forward.append("roPoNumber", order.roPoNumber);
 
     let upstream: Response;
     try {
-      upstream = await fetch(`${consignmentAppUrl()}/api/documents`, {
+      // Only parse-and-upload reads appointment slips (and keeps one slip per order)
+      const endpoint = isLabel ? `${consignmentAppUrl()}/api/documents` : `${consignmentAppUrl()}/api/documents/parse-and-upload`;
+      upstream = await fetch(endpoint, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         body: forward,
@@ -274,16 +324,35 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     } catch (err) {
       console.error("[documents] main app unreachable:", err);
       return NextResponse.json(
-        { error: "The main consignment app could not be reached, so the label was not saved. Try again, or upload it in the main app.", code: "MAIN_APP_UNREACHABLE" },
+        {
+          error: `The main consignment app could not be reached, so the ${slot.label.toLowerCase()} was not saved. Try again, or upload it in the main app.`,
+          code: "MAIN_APP_UNREACHABLE",
+        },
         { status: 502 }
       );
     }
     const data: any = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       return NextResponse.json(
-        { error: data?.error || `The main app refused the label (HTTP ${upstream.status}).` },
+        { error: data?.error || `The main app refused the ${slot.label.toLowerCase()} (HTTP ${upstream.status}).` },
         { status: upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502 }
       );
+    }
+    if (!isLabel) {
+      // Only what the desk shows: the values read and which fields were filled (no order payload)
+      const slip = data?.appointmentSlip || {};
+      const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+      return NextResponse.json({
+        success: true,
+        appointmentSlip: {
+          appointmentId: typeof slip.appointmentId === "string" ? slip.appointmentId : null,
+          appointmentDate: typeof slip.appointmentDate === "string" ? slip.appointmentDate : null,
+          appointmentSlot: typeof slip.appointmentSlot === "string" ? slip.appointmentSlot : null,
+          updatedFields: list(slip.updatedFields),
+          unreadFields: list(slip.unreadFields),
+          deniedFields: list(slip.deniedFields),
+        },
+      });
     }
     const extracted = Array.isArray(data?.extractedBarcodes) ? data.extractedBarcodes.length : 0;
     return NextResponse.json({

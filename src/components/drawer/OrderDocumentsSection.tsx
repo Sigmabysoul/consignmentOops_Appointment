@@ -1,16 +1,20 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { FileText, Tag, ClipboardCheck, Upload, ExternalLink, AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { FileText, Tag, ClipboardCheck, Upload, ExternalLink, AlertCircle, CheckCircle2, Loader2, CalendarClock, ShieldCheck, ScrollText } from "lucide-react";
 import type { AppointmentOrder } from "@/lib/types";
 import { DOCUMENT_SLOTS, DocumentSlot, DocumentSlotConfig, OrderDocumentView } from "@/lib/order-documents";
 import { isOnAppointmentDesk } from "@/lib/order-filters";
 import { formatDateTimeDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
+import { uploadOrderDocument } from "@/components/drawer/order-documents-client";
 
 const SLOT_ICONS: Record<DocumentSlot, React.ComponentType<{ className?: string }>> = {
   TAX_INVOICE: FileText,
   SHIPPING_LABEL: Tag,
+  APPOINTMENT_SLIP: CalendarClock,
+  EWAY_BILL: ShieldCheck,
+  DOCKET: ScrollText,
   POD: ClipboardCheck,
 };
 
@@ -18,6 +22,8 @@ interface OrderDocumentsSectionProps {
   order: AppointmentOrder;
   /** Opens the Mark Delivered (POD) form owned by the drawer. */
   onMarkDelivered: () => void;
+  /** Called when an upload changed the order itself (e.g. an appointment slip filled its date). */
+  onOrderUpdated?: () => void;
 }
 
 function formatSize(bytes: number | null): string {
@@ -27,9 +33,10 @@ function formatSize(bytes: number | null): string {
 
 /**
  * Documents tab of the order drawer: tax invoice, courier shipping label (sent on to the main app
- * so BoxTrace can scan against it) and POD (uploaded with Mark Delivered).
+ * so BoxTrace can scan against it), appointment slip (read by the main app), e-way bill, docket
+ * paper and POD (uploaded with Mark Delivered).
  */
-export function OrderDocumentsSection({ order, onMarkDelivered }: OrderDocumentsSectionProps) {
+export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }: OrderDocumentsSectionProps) {
   const { showToast } = useToast();
   const [docs, setDocs] = useState<OrderDocumentView[]>([]);
   const [labelCount, setLabelCount] = useState(0);
@@ -61,41 +68,12 @@ export function OrderDocumentsSection({ order, onMarkDelivered }: OrderDocuments
 
   const upload = async (slot: DocumentSlotConfig, file: File | undefined | null) => {
     if (!file) return;
-    const ext = (file.name.split(".").pop() || "").toLowerCase();
-    if (!slot.extensions.includes(ext)) {
-      showToast(`${slot.label} must be one of: ${slot.extensions.join(", ")}`, "error");
-      return;
-    }
     setUploading(slot.slot);
     try {
-      const form = new FormData();
-      form.append("slot", slot.slot);
-      form.append("file", file);
-      const res = await fetch(`/api/orders/${order.id}/documents`, { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Upload failed");
-      if (slot.slot === "SHIPPING_LABEL") {
-        const n = Number(data.extractedBarcodeCount) || 0;
-        showToast(
-          n > 0
-            ? `Label sent to the main app: ${n} box label${n === 1 ? "" : "s"} read for BoxTrace`
-            : "Label saved, but no box barcodes could be read from it. Check the file in the main app.",
-          n > 0 ? "success" : "info"
-        );
-      } else if (slot.slot === "TAX_INVOICE" && data.invoice) {
-        const inv = data.invoice;
-        if (typeof inv.value === "number") {
-          const amt = `₹${inv.value.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-          showToast(`Invoice${inv.number ? ` ${inv.number}` : ""} uploaded: value ${amt} saved for freight quotes`, "success");
-        } else {
-          showToast(`Invoice uploaded. ${inv.problem || "Its value could not be read."}`, "info");
-        }
-      } else {
-        showToast(`${slot.label} uploaded`, "success");
-      }
-      await load();
-    } catch (err: any) {
-      showToast(err.message || "Upload failed", "error");
+      const outcome = await uploadOrderDocument(order.id, slot, file);
+      showToast(outcome.message, outcome.tone);
+      if (outcome.ok) await load();
+      if (outcome.orderChanged) onOrderUpdated?.();
     } finally {
       setUploading(null);
       const el = inputs.current[slot.slot];
@@ -125,7 +103,7 @@ export function OrderDocumentsSection({ order, onMarkDelivered }: OrderDocuments
           const slotDocs = docs.filter((d) => d.slot === slot.slot);
           const latest = slotDocs[0];
           const isBusy = uploading === slot.slot;
-          const acceptsUpload = slot.slot !== "POD";
+          const acceptsUpload = slot.storage !== "mark-delivered";
           const isDragOver = dragSlot === slot.slot;
 
           return (
@@ -162,6 +140,8 @@ export function OrderDocumentsSection({ order, onMarkDelivered }: OrderDocuments
                       <span className="ui-chip border-emerald-200 bg-emerald-50 text-emerald-700">
                         <CheckCircle2 className="h-3 w-3" /> On file
                       </span>
+                    ) : slot.optional ? (
+                      <span className="ui-chip">Optional</span>
                     ) : (
                       <span className="ui-chip border-amber-200 bg-amber-50 text-amber-800">Missing</span>
                     )}
