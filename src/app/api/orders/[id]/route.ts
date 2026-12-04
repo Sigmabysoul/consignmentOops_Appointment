@@ -241,6 +241,18 @@ export async function PATCH(
         }
       }
 
+      // 1b. Docket ID: entered only here by the logistics team (read-only in the main app)
+      if (body.docketId !== undefined) {
+        const trimmed = body.docketId ? String(body.docketId).trim() : null;
+        if (trimmed && trimmed.length > 64) {
+          throw new PatchRefusal(400, { error: "Docket ID is too long (64 characters at most).", code: "DOCKET_ID_TOO_LONG" });
+        }
+        if ((trimmed || null) !== (existing.docketId || null)) {
+          dataToUpdate.docketId = trimmed || null;
+          auditEntries.push({ field: "docketId", oldVal: existing.docketId || "(none)", newVal: trimmed || "(none)" });
+        }
+      }
+
       // 2. Courier Partner
       if (canonicalCourier !== undefined && canonicalCourier !== existing.courierPartner) {
         dataToUpdate.courierPartner = canonicalCourier;

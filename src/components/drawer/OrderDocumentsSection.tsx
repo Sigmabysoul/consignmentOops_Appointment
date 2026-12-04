@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Tag, ClipboardCheck, Upload, ExternalLink, AlertCircle, CheckCircle2, Loader2, CalendarClock, ShieldCheck, ScrollText } from "lucide-react";
 import type { AppointmentOrder } from "@/lib/types";
-import { DOCUMENT_SLOTS, DocumentSlot, DocumentSlotConfig, OrderDocumentView } from "@/lib/order-documents";
+import { DOCUMENT_SLOTS, DocumentSlot, DocumentSlotConfig, OrderDocumentView, isSlotOptionalFor } from "@/lib/order-documents";
 import { isOnAppointmentDesk } from "@/lib/order-filters";
 import { formatDateTimeDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
@@ -32,9 +32,9 @@ function formatSize(bytes: number | null): string {
 }
 
 /**
- * Documents tab of the order drawer: tax invoice, courier shipping label (sent on to the main app
+ * Documents tab of the order drawer: tax invoice, courier shipping label (processed by the main app
  * so BoxTrace can scan against it), appointment slip (read by the main app), e-way bill, docket
- * paper and POD (uploaded with Mark Delivered).
+ * paper (one per order, optional for Delhivery One) and POD (uploaded with Mark Delivered).
  */
 export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }: OrderDocumentsSectionProps) {
   const { showToast } = useToast();
@@ -142,7 +142,7 @@ export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }
                       <span className="ui-chip border-emerald-200 bg-emerald-50 text-emerald-700">
                         <CheckCircle2 className="h-3 w-3" /> On file
                       </span>
-                    ) : slot.optional ? (
+                    ) : isSlotOptionalFor(slot, order) ? (
                       <span className="ui-chip">Optional</span>
                     ) : (
                       <span className="ui-chip border-amber-200 bg-amber-50 text-amber-800">Missing</span>
@@ -206,7 +206,7 @@ export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }
                           className={latest ? "ui-btn-secondary" : "ui-btn-primary"}
                         >
                           {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                          <span>{isBusy ? "Uploading…" : latest ? "Upload new version" : `Upload ${slot.label.toLowerCase()}`}</span>
+                          <span>{isBusy ? "Uploading…" : latest ? (slot.single ? "Replace file" : "Upload new version") : `Upload ${slot.label.toLowerCase()}`}</span>
                         </button>
                         <span className="text-[11px] text-slate-400">or drop a file here · {slot.extensions.join(", ")}</span>
                       </>

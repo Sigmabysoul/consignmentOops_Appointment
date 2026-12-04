@@ -62,14 +62,18 @@ describe("Documents API", () => {
     assert.ok(list.includes("POD_VIA_MARK_DELIVERED"));
     assert.ok(list.includes('slot.storage === "mark-delivered"'));
   });
-  it("appointment slips go to the main app's slip reader; e-way bills and dockets are stored here", () => {
-    assert.ok(list.includes("/api/documents/parse-and-upload"));
+  it("appointment slips are handed to the main app's slip reader; e-way bills and dockets are stored here", () => {
+    assert.ok(list.includes("handOffToMainApp({"));
     assert.ok(list.includes("appointmentSlip: {"));
     assert.ok(list.includes('slot.storage === "local"') && list.includes("blob: { create: { data: buffer } }"));
   });
-  it("shipping labels go to the main app and their AWBs never reach the browser", () => {
-    assert.ok(list.includes("`${consignmentAppUrl()}/api/documents`"));
-    assert.ok(list.includes('forward.append("docType", slot.docTypes[0])'));
+  it("shipping labels are stored in the shared DB and processed by the main app; AWBs never reach the browser", () => {
+    // Handoff through the shared database: no session token is forwarded, so the two apps do not
+    // need the same JWT secret (a mismatch made label uploads fail with "Unauthorized").
+    assert.ok(list.includes("`${consignmentAppUrl()}/api/documents/${docId}/process`"));
+    assert.ok(list.includes('[LOGISTICS_HANDOFF_KEY]: { status: "pending"'));
+    assert.ok(!list.includes("Bearer") && !list.includes("appointment_session"), "no session token is forwarded");
+    assert.ok(list.includes("canManageLabels(user, order.channel)"), "labels need the Shipping labels permission");
     assert.ok(list.includes("extractedBarcodeCount"));
     assert.ok(!/extractedBarcodes:\s*data/.test(list), "raw barcodes are not passed back");
     assert.ok(list.includes("shippingLabelBarcodeCount"));

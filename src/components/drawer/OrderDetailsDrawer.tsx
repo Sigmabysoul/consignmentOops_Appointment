@@ -63,6 +63,7 @@ export function OrderDetailsDrawer({
   const [trackingId, setTrackingId] = useState("");
   const [courierPartner, setCourierPartner] = useState("");
   const [trackingLink, setTrackingLink] = useState("");
+  const [docketId, setDocketId] = useState("");
   const [appointmentId, setAppointmentId] = useState("");
   const [appointmentDate, setAppointmentDate] = useState("");
   const [appointmentSlot, setAppointmentSlot] = useState("");
@@ -88,6 +89,7 @@ export function OrderDetailsDrawer({
       trackingId: order.trackingId || "",
       courierPartner: order.courierPartner || defaultCourier,
       trackingLink: order.trackingLink || "",
+      docketId: order.docketId || "",
       appointmentId: order.appointmentId || "",
       appointmentDate: formatDateInputValue(order.appointmentDate),
       appointmentSlot: order.appointmentSlot || "",
@@ -102,6 +104,7 @@ export function OrderDetailsDrawer({
     setTrackingId(initial.trackingId);
     setCourierPartner(initial.courierPartner);
     setTrackingLink(initial.trackingLink);
+    setDocketId(initial.docketId);
     setAppointmentId(initial.appointmentId);
     setAppointmentDate(initial.appointmentDate);
     setAppointmentSlot(initial.appointmentSlot);
@@ -156,6 +159,7 @@ export function OrderDetailsDrawer({
       // Courier: never re-send an unchanged courier ("Delhivery" == "Delhivery One"); "" only when explicitly cleared
       if (!isSameCourier(courierPartner, init.courierPartner)) payload.courierPartner = courierPartner.trim();
       if (changed("trackingLink", trackingLink)) payload.trackingLink = trackingLink.trim();
+      if (changed("docketId", docketId)) payload.docketId = docketId.trim();
       if (changed("appointmentId", appointmentId)) payload.appointmentId = appointmentId.trim();
       if (changed("appointmentDate", appointmentDate)) payload.appointmentDate = appointmentDate || null;
       if (changed("appointmentSlot", appointmentSlot)) payload.appointmentSlot = appointmentSlot.trim();
@@ -391,6 +395,19 @@ export function OrderDetailsDrawer({
                         onChange={(e) => setTrackingId(e.target.value)}
                         className="ui-input ui-mono"
                       />
+                    </div>
+
+                    <div>
+                      <label className="ui-label">Docket ID</label>
+                      <input
+                        type="text"
+                        placeholder="Courier docket / CN number"
+                        value={docketId}
+                        maxLength={64}
+                        onChange={(e) => setDocketId(e.target.value)}
+                        className="ui-input ui-mono"
+                      />
+                      <p className="mt-1 text-[11px] text-slate-400">Shown in the main app&apos;s sheet (read-only there).</p>
                     </div>
 
                     <div className="col-span-2">

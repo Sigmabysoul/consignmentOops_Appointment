@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CalendarClock, CheckCircle2, ChevronDown, ClipboardCheck, ExternalLink, Loader2, ScrollText, ShieldCheck, Upload } from "lucide-react";
 import type { AppointmentOrder } from "@/lib/types";
-import { APPOINTMENT_UPLOAD_SLOTS, DocumentSlot, OrderDocumentView, slotConfig } from "@/lib/order-documents";
+import { APPOINTMENT_UPLOAD_SLOTS, DocumentSlot, OrderDocumentView, isSlotOptionalFor, slotConfig } from "@/lib/order-documents";
 import { getPodRecord, podFileUrl } from "@/lib/pod";
 import { uploadOrderDocument } from "@/components/drawer/order-documents-client";
 import { useToast } from "@/components/ui/Toast";
@@ -202,7 +202,7 @@ export function AppointmentUploadMenu({ order, isDelivered, onMarkDelivered, onO
                   <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-700">
                     <CheckCircle2 className="h-3 w-3" /> On file
                   </span>
-                ) : slot.optional ? (
+                ) : isSlotOptionalFor(slot, order) ? (
                   <span className="text-[11px] text-slate-400">Optional</span>
                 ) : null}
               </button>

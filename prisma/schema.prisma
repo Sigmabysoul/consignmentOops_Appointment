@@ -94,6 +94,8 @@ model ConsignmentOrder {
   pickupDate        DateTime?
   roExpiryDate      DateTime?
   trackingLink      String?
+  /// Courier docket / CN number. Entered only in the logistics (appointment) app; read-only in the main app.
+  docketId          String?
   appointmentSlot   String?
   appointmentRaw    String?
   boxCount          Int?

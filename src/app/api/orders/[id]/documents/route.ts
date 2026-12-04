@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { canSeeOrder, type PermissionHolder } from "@/lib/permissions";
+import { canManageLabels, canSeeOrder, type PermissionHolder } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { isVisibleInAppointmentApp } from "@/lib/order-filters";
 import {
   DOCUMENT_SLOTS,
+  LOGISTICS_HANDOFF_KEY,
   MAX_DOCUMENT_BYTES,
   OrderDocumentView,
   consignmentAppUrl,
@@ -104,10 +105,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 }
 
 /**
- * POST multipart { file, slot } — upload one order document:
- * - tax invoice, e-way bill, docket paper: stored here (OrderDocument + DocumentBlob);
- * - courier shipping label: forwarded to the main app, which extracts the box AWBs for BoxTrace;
- * - appointment slip: forwarded to the main app, which reads the appointment ID / date / slot.
+ * POST multipart { file, slot } — upload one order document. Every file is stored in the shared
+ * database (OrderDocument + DocumentBlob), so both apps list and open it:
+ * - tax invoice, e-way bill: read here (invoice value, e-way bill number);
+ * - docket paper: one per order, a new upload replaces the earlier one;
+ * - courier shipping label, appointment slip: then handed to the main app, which extracts the box
+ *   AWBs for BoxTrace / reads the appointment ID, date and slot (see handOffToMainApp).
  * POD goes through Mark Delivered, never through this route.
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -285,6 +288,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           orderBy: { createdAt: "desc" },
           select: { fileName: true },
         });
+        // One docket per order: the new file replaces the earlier one(s) (their blobs cascade)
+        if (slot.single) {
+          await tx.orderDocument.deleteMany({ where: { orderId: id, docType: { in: slot.docTypes } } });
+        }
         const created = await tx.orderDocument.create({
           data: {
             id: docId,
@@ -362,48 +369,26 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       });
     }
 
-    // Shipping label / appointment slip → main consignment app (same parsing + permission checks as there)
-    const token =
-      req.cookies.get("appointment_session")?.value ||
-      req.cookies.get("consignment_session")?.value ||
-      (req.headers.get("authorization")?.startsWith("Bearer ") ? req.headers.get("authorization")!.slice(7) : "");
-    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    const forward = new FormData();
-    forward.append("file", new File([await f.arrayBuffer()], fileName, { type: f.type || "application/pdf" }));
+    // Shipping label / appointment slip: stored here, then processed by the main consignment app
     const isLabel = slot.slot === "SHIPPING_LABEL";
-    forward.append("docType", slot.docTypes[0]);
-    forward.append("orderId", id);
-    forward.append("channel", order.channel);
-    forward.append("roPoNumber", order.roPoNumber);
+    if (isLabel && !canManageLabels(user, order.channel)) {
+      return NextResponse.json(
+        { error: `Forbidden: uploading courier shipping labels needs the 'Shipping labels' permission on ${order.channel}.` },
+        { status: 403 }
+      );
+    }
+    const handoff = await handOffToMainApp({
+      order,
+      slotLabel: slot.label,
+      docType: slot.docTypes[0],
+      // Slips are named APPOINTMENT_SLIP_* so the main app's vault and printers recognise them
+      fileName: !isLabel && !fileName.toUpperCase().startsWith("APPOINTMENT_SLIP_") ? `APPOINTMENT_SLIP_${fileName}` : fileName,
+      file: f,
+      user: { id: user.id, name: actor },
+    });
+    if (!handoff.ok) return NextResponse.json({ error: handoff.error, code: handoff.code }, { status: handoff.httpStatus });
+    const data = handoff.data;
 
-    let upstream: Response;
-    try {
-      // Only parse-and-upload reads appointment slips (and keeps one slip per order)
-      const endpoint = isLabel ? `${consignmentAppUrl()}/api/documents` : `${consignmentAppUrl()}/api/documents/parse-and-upload`;
-      upstream = await fetch(endpoint, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: forward,
-        signal: AbortSignal.timeout(90_000),
-      });
-    } catch (err) {
-      console.error("[documents] main app unreachable:", err);
-      return NextResponse.json(
-        {
-          error: `The main consignment app could not be reached, so the ${slot.label.toLowerCase()} was not saved. Try again, or upload it in the main app.`,
-          code: "MAIN_APP_UNREACHABLE",
-        },
-        { status: 502 }
-      );
-    }
-    const data: any = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      return NextResponse.json(
-        { error: data?.error || `The main app refused the ${slot.label.toLowerCase()} (HTTP ${upstream.status}).` },
-        { status: upstream.status >= 400 && upstream.status < 500 ? upstream.status : 502 }
-      );
-    }
     if (!isLabel) {
       // Only what the desk shows: the values read and which fields were filled (no order payload)
       const slip = data?.appointmentSlip || {};
@@ -420,14 +405,90 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         },
       });
     }
-    const extracted = Array.isArray(data?.extractedBarcodes) ? data.extractedBarcodes.length : 0;
     return NextResponse.json({
       success: true,
       // AWB values stay server-side (scan targets); the desk only needs to know how many were read
-      extractedBarcodeCount: extracted,
+      extractedBarcodeCount: Number(data?.extractedBarcodeCount) || 0,
     });
   } catch (error: any) {
     console.error("[documents] upload failed:", error);
     return NextResponse.json({ error: "Failed to upload the document" }, { status: 500 });
   }
+}
+
+type HandoffResult =
+  | { ok: true; data: any }
+  | { ok: false; httpStatus: number; error: string; code?: string };
+
+/**
+ * Stores a shipping label / appointment slip in the shared database and asks the main app to
+ * process it (POST <main app>/api/documents/<id>/process). The main app processes only documents
+ * marked as a pending handoff, once, with the uploader's permissions there, so this needs no
+ * session shared between the two apps. If the main app cannot process it, the stored file is
+ * removed again and the error is returned, so the operator simply uploads again.
+ */
+async function handOffToMainApp(params: {
+  order: { id: string; roPoNumber: string; channel: string };
+  slotLabel: string;
+  docType: string;
+  fileName: string;
+  file: File;
+  user: { id: string; name: string };
+}): Promise<HandoffResult> {
+  const { order, slotLabel, docType, fileName, file, user } = params;
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const docId = crypto.randomUUID();
+  await db.orderDocument.create({
+    data: {
+      id: docId,
+      orderId: order.id,
+      roPoNumber: order.roPoNumber,
+      channel: order.channel,
+      docType,
+      fileName,
+      // The main app serves blobs at this path; this app at /api/orders/:id/documents/:docId
+      fileUrl: `/api/documents/${docId}/file`,
+      fileSize: buffer.length,
+      mimeType: file.type || (fileName.toLowerCase().endsWith(".pdf") ? "application/pdf" : null),
+      uploadedById: user.id,
+      uploadedByName: user.name,
+      extractedData: { [LOGISTICS_HANDOFF_KEY]: { status: "pending", from: "appointment-app", requestedAt: new Date().toISOString() } },
+      blob: { create: { data: buffer } },
+    },
+  });
+
+  /** Removes the stored file unless the main app finished processing it (e.g. reply lost). */
+  const discard = async () => {
+    const stored = await db.orderDocument.findUnique({ where: { id: docId }, select: { extractedData: true } }).catch(() => null);
+    const status = (stored?.extractedData as any)?.[LOGISTICS_HANDOFF_KEY]?.status;
+    if (stored && status !== "done") await db.orderDocument.delete({ where: { id: docId } }).catch(() => {});
+    return status === "done";
+  };
+
+  let res: Response;
+  try {
+    res = await fetch(`${consignmentAppUrl()}/api/documents/${docId}/process`, {
+      method: "POST",
+      signal: AbortSignal.timeout(90_000),
+    });
+  } catch (err) {
+    console.error("[documents] main app unreachable:", err);
+    if (await discard()) return { ok: true, data: {} };
+    return {
+      ok: false,
+      httpStatus: 502,
+      code: "MAIN_APP_UNREACHABLE",
+      error: `The main consignment app could not be reached, so the ${slotLabel.toLowerCase()} was not saved. Try again, or upload it in the main app.`,
+    };
+  }
+  const data: any = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    await discard();
+    return {
+      ok: false,
+      httpStatus: res.status >= 400 && res.status < 500 ? res.status : 502,
+      error: data?.error || `The main app could not process the ${slotLabel.toLowerCase()} (HTTP ${res.status}).`,
+    };
+  }
+  return { ok: true, data };
 }
