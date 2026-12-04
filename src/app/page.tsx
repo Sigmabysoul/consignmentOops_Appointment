@@ -4,8 +4,6 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { parseUrlViewState, buildUrlViewSearch, isNavigationChange, type UrlViewState } from "@/lib/url-view-state";
 import { useRouter } from "next/navigation";
 import { AppHeader } from "@/components/layout/AppHeader";
-import { MetricCards } from "@/components/dashboard/MetricCards";
-import { OrdersTable } from "@/components/table/OrdersTable";
 import { BookingView } from "@/components/booking/BookingView";
 import { AppointmentView } from "@/components/appointment/AppointmentView";
 import { KanbanView } from "@/components/views/KanbanView";
@@ -31,7 +29,7 @@ export default function AppointmentDashboard() {
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
 
-  // View Mode: 1. Booking, 2. Appointment, 3. Kanban, Sheet, Analytics
+  // View Mode: 1. Booking, 2. Appointment, 3. Kanban
   const [activeView, setActiveView] = useState<ActiveView>("booking");
 
   // Data States
@@ -58,16 +56,13 @@ export default function AppointmentDashboard() {
   const [endDate, setEndDate] = useState<string>("");
   const [sortBy, setSortBy] = useState<string>("createdAt");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  // Dashboard metric drill-down: the sheet shows exactly the rows the clicked card counts
-  const [metricFilter, setMetricFilter] = useState<{ key: string; label: string } | null>(null);
   // Kanban column totals from the server (the board loads each column separately)
   const [kanbanMeta, setKanbanMeta] = useState<{ counts: Record<string, number>; columnLimit: number } | null>(null);
 
-  // Switching views always starts at page 1 and drops a metric drill-down
+  // Switching views always starts at page 1
   const selectView = useCallback((view: ActiveView) => {
     setActiveView(view);
     setPage(1);
-    setMetricFilter(null);
   }, []);
 
   // Selected Order for Drawer
@@ -126,7 +121,7 @@ export default function AppointmentDashboard() {
     }
   };
 
-  // Global Keyboard Shortcuts (Alt+1 to Alt+4 for view switching)
+  // Global Keyboard Shortcuts (Alt+1 to Alt+3 for view switching)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.key === "1") {
@@ -138,9 +133,6 @@ export default function AppointmentDashboard() {
       } else if (e.altKey && e.key === "3") {
         e.preventDefault();
         selectView("kanban");
-      } else if (e.altKey && e.key === "4") {
-        e.preventDefault();
-        selectView("sheet");
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -291,7 +283,6 @@ export default function AppointmentDashboard() {
       sortBy,
       sortDir,
     });
-    if (metricFilter) params.set("metric", metricFilter.key);
 
     fetch(`/api/orders?${params.toString()}`)
       .then((res) => {
@@ -333,7 +324,6 @@ export default function AppointmentDashboard() {
     endDate,
     sortBy,
     sortDir,
-    metricFilter,
   ]);
 
   // Refetch when filters or pagination change
@@ -445,7 +435,6 @@ export default function AppointmentDashboard() {
     setSortBy("createdAt");
     setSortDir("desc");
     setPage(1);
-    setMetricFilter(null);
   };
 
   if (isAuthLoading) {
@@ -479,7 +468,6 @@ export default function AppointmentDashboard() {
         totalOrdersCount={effectiveTotalOrdersCount}
         bookingCount={stats?.bookingCount}
         appointmentCount={stats?.appointmentCount}
-        allDataCount={stats?.totalOrders}
         onRefresh={handleRefresh}
         isRefreshing={isRefreshing}
         onOpenPresets={() => setIsPresetsModalOpen(true)}
@@ -487,95 +475,8 @@ export default function AppointmentDashboard() {
 
       {/* ── Main Workspace ── */}
       <main className="ui-page flex-1 py-4 sm:py-5 flex flex-col gap-4">
-        {/* Metric Overview (when in Analytics view or summary mode) */}
-        {activeView === "analytics" ? (
-          <div className="space-y-6">
-            <MetricCards
-              stats={stats}
-              onSelectMetric={(cardId) => {
-                // Open the sheet with exactly the conditions the card's count uses (server-side
-                // getMetricConditions), clearing other filters that the count does not apply.
-                const METRIC_FOR_CARD: Record<string, { key: string; label: string } | null> = {
-                  all: null,
-                  tracking_missing: { key: "tracking_missing", label: "Tracking Missing" },
-                  in_transit: { key: "in_transit", label: "In Transit" },
-                  appointments: { key: "scheduled_today", label: "Scheduled Today" },
-                  delivered: { key: "delivered", label: "Delivered" },
-                  grn_issues: { key: "grn_issues", label: "GRN Discrepancies" },
-                };
-                handleResetFilters();
-                selectView("sheet");
-                setMetricFilter(METRIC_FOR_CARD[cardId] ?? null);
-              }}
-            />
-
-            {/* Detailed Analytics Summary */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div className="ui-card p-4">
-                <h4 className="ui-card-title mb-3">
-                  Channel Volume Distribution
-                </h4>
-                <div className="space-y-2">
-                  {Object.entries(stats?.channelCounts || {}).map(([channel, count]) => (
-                    <div key={channel} className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-700">{channel}</span>
-                      <span className="font-bold bg-slate-100 text-slate-800 px-2 py-0.5 rounded-full">
-                        {count} consignments
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="ui-card p-4">
-                <h4 className="ui-card-title mb-3">
-                  Active Destinations & Warehouses
-                </h4>
-                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                  {(stats?.warehouses || []).map((wh) => (
-                    <div
-                      key={wh}
-                      onClick={() => {
-                        selectView("sheet");
-                        setSelectedWarehouse(wh);
-                      }}
-                      className="text-xs text-slate-600 p-1.5 rounded-lg hover:bg-slate-50 cursor-pointer flex items-center justify-between"
-                    >
-                      <span className="truncate">{wh}</span>
-                      <span className="text-[10px] text-violet-600 font-semibold">Filter ➔</span>
-                    </div>
-                  ))}
-                  {(stats?.warehouses || []).length === 0 && (
-                    <div className="text-xs text-slate-400">No warehouse records logged yet.</div>
-                  )}
-                </div>
-              </div>
-
-              <div className="ui-card p-4">
-                <h4 className="ui-card-title mb-3">
-                  Appointment Desk Isolation Status
-                </h4>
-                <div className="space-y-2 text-xs text-slate-600">
-                  <div className="flex items-center gap-2 text-emerald-700 bg-emerald-50 p-2.5 rounded-xl border border-emerald-200">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span className="font-semibold">Shared Consignment DB Connected</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-amber-900 bg-amber-50 p-2.5 rounded-xl border border-amber-200">
-                    <span className="w-2 h-2 rounded-full bg-amber-500" />
-                    <span className="font-semibold">Private Notes Table (100% Isolated)</span>
-                  </div>
-                  <div className="text-[11px] text-slate-500 pt-1">
-                    Logistics modifications (AWB, appointment dates, slots) update live DB without overwriting consignment status. Personal notes remain strictly confidential to appointment operators.
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* ── Operational Views: Sheet, Kanban, Timeline with Universal Filter & Sorting Toolbar ── */}
-        {activeView !== "analytics" && (
-          <FilterToolbar
+        {/* ── Universal Filter & Sorting Toolbar ── */}
+        <FilterToolbar
             searchTerm={searchTerm}
             onSearchChange={(val) => {
               setSearchTerm(val);
@@ -629,26 +530,6 @@ export default function AppointmentDashboard() {
             onSortDirToggle={handleSortDirToggle}
             onResetFilters={handleResetFilters}
           />
-        )}
-
-        {metricFilter && activeView === "sheet" && (
-          <div className="flex items-center gap-2 text-xs">
-            <span className="ui-chip border-violet-200 bg-violet-50 text-violet-800">
-              Showing metric: {metricFilter.label} ({totalOrders})
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setMetricFilter(null);
-                setPage(1);
-              }}
-              className="ui-btn-ghost ui-btn-sm"
-            >
-              <X className="w-3 h-3" />
-              <span>Clear</span>
-            </button>
-          </div>
-        )}
 
         {/* Part 1: Booking & Pickup Desk (Priority: Pickup Data & Dimensions) */}
         {activeView === "booking" && (
@@ -722,91 +603,6 @@ export default function AppointmentDashboard() {
                 })
               }
               onOrderUpdated={handleRefresh}
-            />
-          </div>
-        )}
-
-        {/* View 4: All Data Spreadsheet Table */}
-        {activeView === "sheet" && (
-          <div className="flex-1">
-            <OrdersTable
-              orders={orders}
-              isLoading={isLoadingOrders}
-              courierPresets={courierPresets}
-              warehouses={stats?.warehouses || []}
-              page={page}
-              pageSize={pageSize}
-              totalOrders={totalOrders}
-              totalPages={totalPages}
-              onPageChange={setPage}
-              onPageSizeChange={(newSize) => {
-                setPageSize(newSize);
-                setPage(1);
-              }}
-              searchTerm={searchTerm}
-              onSearchChange={(val) => {
-                setSearchTerm(val);
-                setPage(1);
-              }}
-              selectedChannel={selectedChannel}
-              onChannelChange={(ch) => {
-                setSelectedChannel(ch);
-                setPage(1);
-              }}
-              selectedCourier={selectedCourier}
-              onCourierChange={(cr) => {
-                setSelectedCourier(cr);
-                setPage(1);
-              }}
-              selectedWarehouse={selectedWarehouse}
-              onWarehouseChange={(wh) => {
-                setSelectedWarehouse(wh);
-                setPage(1);
-              }}
-              selectedStatus={selectedStatus}
-              onStatusChange={(st) => {
-                setSelectedStatus(st);
-                setPage(1);
-              }}
-              selectedDeliveryStatus={selectedDeliveryStatus}
-              onDeliveryStatusChange={(ds) => {
-                setSelectedDeliveryStatus(ds);
-                setPage(1);
-              }}
-              quickDate={quickDate}
-              onQuickDateChange={(qd) => {
-                setQuickDate(qd);
-                setPage(1);
-              }}
-              dateType={dateType}
-              onDateTypeChange={(dt) => {
-                setDateType(dt);
-                setPage(1);
-              }}
-              startDate={startDate}
-              onStartDateChange={(sd) => {
-                setStartDate(sd);
-                setPage(1);
-              }}
-              endDate={endDate}
-              onEndDateChange={(ed) => {
-                setEndDate(ed);
-                setPage(1);
-              }}
-              sortBy={sortBy}
-              sortDir={sortDir}
-              onSortChange={handleSortChange}
-              onSortDirToggle={handleSortDirToggle}
-              onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
-              onOrderUpdated={handleRefresh}
-              onResetFilters={handleResetFilters}
-              onQuickNoteClick={(order) =>
-                setActiveNoteModal({
-                  order,
-                  noteText: order.personalNote || "",
-                })
-              }
-              includeToolbar={false}
             />
           </div>
         )}

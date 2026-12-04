@@ -134,7 +134,6 @@ describe("Pickers read the selectable list, not the carrier list", () => {
   test("every courier picker offers the selectable couriers", () => {
     const pickers = [
       "src/components/drawer/OrderDetailsDrawer.tsx",
-      "src/components/table/OrdersTable.tsx",
       "src/components/booking/BookingView.tsx",
     ];
     for (const p of pickers) {
@@ -147,7 +146,6 @@ describe("Pickers read the selectable list, not the carrier list", () => {
   test("a courier stored elsewhere is never silently dropped from a picker", () => {
     for (const p of [
       "src/components/drawer/OrderDetailsDrawer.tsx",
-      "src/components/table/OrdersTable.tsx",
       "src/components/booking/BookingView.tsx",
     ]) {
       const src = fs.readFileSync(p, "utf8");

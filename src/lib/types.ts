@@ -144,6 +144,6 @@ export interface DashboardStats {
   warehouses?: string[];
 }
 
-export type ActiveView = "booking" | "appointment" | "kanban" | "sheet" | "timeline" | "analytics";
+export type ActiveView = "booking" | "appointment" | "kanban" | "timeline";
 export type QuickDatePreset = "all" | "yesterday" | "today" | "tomorrow" | "this_week" | "overdue";
 

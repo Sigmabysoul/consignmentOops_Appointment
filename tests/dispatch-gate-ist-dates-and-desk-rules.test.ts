@@ -189,14 +189,13 @@ describe("PATCH allow-list: In Transit only via BoxTrace, Delivered only via POD
   it("UI never offers In Transit / Ship and never sends status", () => {
     const kanban = fs.readFileSync("src/components/views/KanbanView.tsx", "utf8");
     const drawer = fs.readFileSync("src/components/drawer/OrderDetailsDrawer.tsx", "utf8");
-    const table = fs.readFileSync("src/components/table/OrdersTable.tsx", "utf8");
     assert.ok(!kanban.includes("Ship (Gone)"));
-    assert.ok(!/pickupDone:\s*true/.test(kanban + drawer + table));
+    assert.ok(!/pickupDone:\s*true/.test(kanban + drawer));
     assert.ok(!/body:\s*JSON\.stringify\(\{\s*status:/.test(kanban));
     assert.ok(kanban.includes("JSON.stringify({ courierStatus: milestone })"));
     assert.ok(!/status:\s*courierStatus/.test(drawer), "drawer must not send status");
-    assert.ok(drawer.includes("APP2_COURIER_MILESTONES") && table.includes("APP2_COURIER_MILESTONES"));
-    for (const src of [kanban, drawer, table]) assert.ok(src.includes("MarkDeliveredModal"), "Mark Delivered opens the POD form");
+    assert.ok(drawer.includes("APP2_COURIER_MILESTONES"));
+    for (const src of [kanban, drawer]) assert.ok(src.includes("MarkDeliveredModal"), "Mark Delivered opens the POD form");
   });
 });
 
@@ -351,13 +350,11 @@ describe("Cross-app safety: secrets, seed, hidden orders, metric drill-down", ()
     }
   });
 
-  it("metric cards open the list with the same conditions their counts use; filters are ANDed", () => {
+  it("metric conditions are shared by list and counts; filters are ANDed", () => {
     const list = fs.readFileSync("src/app/api/orders/route.ts", "utf8");
     const stats = fs.readFileSync("src/app/api/dashboard/stats/route.ts", "utf8");
-    const page = fs.readFileSync("src/app/page.tsx", "utf8");
     assert.ok(list.includes("getMetricConditions(metric, metricWindow)"));
     assert.ok(stats.includes('metricWhere("in_transit")') && stats.includes('metricWhere("scheduled_today")'));
-    assert.ok(page.includes('params.set("metric", metricFilter.key)'));
     assert.ok(!/whereConditions\.courierStatus\s*=/.test(list), "status + delivery filters must not overwrite each other");
   });
 

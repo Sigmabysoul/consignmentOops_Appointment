@@ -207,11 +207,11 @@ describe("Tab Filters and Scope Counters Verification", () => {
       assert.strictEqual(appointment.channels["SWIGGY"], 1);
       assert.strictEqual(appointment.channels["BLINKIT_STO"] || 0, 0);
 
-      // In All Data view:
-      const sheet = getEffectiveCounts("sheet");
-      assert.strictEqual(sheet.total, 6);
-      assert.strictEqual(sheet.channels["AMAZON_VC"], 1);
-      assert.strictEqual(sheet.channels["BLINKIT_STO"], 3);
+      // In Kanban view (every order):
+      const kanban = getEffectiveCounts("kanban");
+      assert.strictEqual(kanban.total, 6);
+      assert.strictEqual(kanban.channels["AMAZON_VC"], 1);
+      assert.strictEqual(kanban.channels["BLINKIT_STO"], 3);
     });
   });
 

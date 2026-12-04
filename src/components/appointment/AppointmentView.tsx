@@ -193,7 +193,7 @@ export function AppointmentView({
                   return (
                     <tr key={order.id} className="ui-tr group text-slate-800">
                       {/* Order: RO / PO, channel, carrier, private note — stage colour edge */}
-                      <td className="ui-td" style={{ boxShadow: `inset 3px 0 0 ${getOrderTone(order as any).tone.accent}` }}>
+                      <td className="ui-td" style={{ boxShadow: `inset 4px 0 0 ${getOrderTone(order as any).tone.accent}` }}>
                         <div className="space-y-1.5">
                           <div className="flex items-center gap-1">
                             <span className="ui-mono text-[13px] font-semibold text-slate-900">{order.roPoNumber}</span>

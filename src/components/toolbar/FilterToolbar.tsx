@@ -109,6 +109,7 @@ export function FilterToolbar({
 
   return (
     <div className="ui-card">
+      <div className="h-1 rounded-t-xl bg-gradient-to-r from-violet-500 via-indigo-500 to-sky-500" />
       {/* Row 1: search + filters */}
       <div className="flex flex-wrap items-center gap-2 p-3">
         <div className="relative min-w-[240px] flex-1">

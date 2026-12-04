@@ -9,7 +9,7 @@
  */
 import type { ActiveView, QuickDatePreset } from "@/lib/types";
 
-export const URL_VIEWS: readonly ActiveView[] = ["booking", "appointment", "kanban", "sheet", "timeline", "analytics"];
+export const URL_VIEWS: readonly ActiveView[] = ["booking", "appointment", "kanban", "timeline"];
 export const URL_DATES: readonly QuickDatePreset[] = ["all", "yesterday", "today", "tomorrow", "this_week", "overdue"];
 
 export interface UrlViewState {

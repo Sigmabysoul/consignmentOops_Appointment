@@ -218,7 +218,7 @@ export function BookingView({
                       title="Click anywhere on row to view order details & compare carrier rates"
                     >
                       {/* Column 1: RO / PO & platform — stage colour edge */}
-                      <td className="ui-td" style={{ boxShadow: `inset 3px 0 0 ${getOrderTone(order as any).tone.accent}` }}>
+                      <td className="ui-td" style={{ boxShadow: `inset 4px 0 0 ${getOrderTone(order as any).tone.accent}` }}>
                         <div className="flex min-w-[170px] flex-col gap-1.5">
                           <div className="flex items-center gap-1">
                             <button
