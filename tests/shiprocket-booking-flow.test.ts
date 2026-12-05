@@ -76,7 +76,7 @@ describe("Shiprocket Cargo booking flow (simulated API)", () => {
       data: { userId: staff.id, channel: "SWIGGY", actions: ["order.view", "logistics.desk", "courier.book"], allowedFields: [] },
     });
     staffToken = await createSession(staff.id);
-    orderId = (await db.consignmentOrder.create({ data: { roPoNumber: RO, channel: "SWIGGY", status: "In Progress", docsPrinted: true } })).id;
+    orderId = (await db.consignmentOrder.create({ data: { roPoNumber: RO, channel: "SWIGGY", status: "Packed", boxesPacked: true, docsPrinted: true } })).id;
   });
 
   after(async () => {
@@ -146,7 +146,7 @@ describe("Shiprocket Cargo booking flow (simulated API)", () => {
     const o = await db.consignmentOrder.findUniqueOrThrow({ where: { id: orderId } });
     assert.equal((o.customData as any).shiprocket.tracking.status, "In Transit");
     assert.equal((o.customData as any).shiprocket.statusHistory.length, 1);
-    assert.equal(o.status, "In Progress");
+    assert.equal(o.status, "Packed");
   });
 
   it("6. appointment is sent with IST offsets and mirrored onto the order", async () => {

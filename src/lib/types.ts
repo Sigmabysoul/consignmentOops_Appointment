@@ -1,3 +1,5 @@
+import type { PickupPlan } from "@/lib/pickup-plan-state";
+
 
 export interface SessionUser {
   id: string;
@@ -84,6 +86,14 @@ export interface AppointmentOrder {
   personalNote?: string | null;
   personalNoteUpdatedAt?: string | null;
   personalNoteUpdatedBy?: string | null;
+  /** Plan v3: fully packed in the main app (Ready to Pickup). */
+  isFullyPacked?: boolean;
+  /** Plan v3: an appointment slip document is on file. */
+  hasAppointmentSlip?: boolean;
+  /** Plan v3: when the order was actually picked up (main app dispatch event); null if unknown / not yet. */
+  actualPickupDate?: string | null;
+  /** Plan v3: planned pickup date kept by this app only (never the main app's pickupDate). */
+  pickupPlan?: PickupPlan | null;
   client?: {
     id: string;
     name: string;
@@ -137,6 +147,10 @@ export interface DashboardStats {
   pending: number;
   cancelled: number;
   channelCounts?: Record<string, number>;
+  upcomingCount?: number;
+  upcomingChannelCounts?: Record<string, number>;
+  appointmentNoSlipCount?: number;
+  appointmentBookedCount?: number;
   bookingCount?: number;
   bookingChannelCounts?: Record<string, number>;
   appointmentCount?: number;
@@ -146,6 +160,8 @@ export interface DashboardStats {
   warehouses?: string[];
 }
 
-export type ActiveView = "booking" | "appointment" | "kanban" | "timeline";
-export type QuickDatePreset = "all" | "yesterday" | "today" | "tomorrow" | "this_week" | "overdue";
+/** "booking" is the Ready to Pickup desk (id kept so existing links still work). */
+export type ActiveView = "upcoming" | "booking" | "appointment" | "kanban" | "timeline";
+export type QuickDatePreset = "all" | "yesterday" | "today" | "tomorrow" | "this_week" | "overdue" | "unplanned";
+export type AppointmentSubview = "no_slip" | "booked";
 

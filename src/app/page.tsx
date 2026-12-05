@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { BookingView } from "@/components/booking/BookingView";
 import { AppointmentView } from "@/components/appointment/AppointmentView";
+import { UpcomingView } from "@/components/upcoming/UpcomingView";
+import { getDeskDateConfig } from "@/components/toolbar/FilterToolbar";
 import { KanbanView } from "@/components/views/KanbanView";
 import { TimelineView } from "@/components/views/TimelineView";
 import { OrderDetailsDrawer } from "@/components/drawer/OrderDetailsDrawer";
@@ -19,6 +21,7 @@ import {
   CourierPresetItem,
   DashboardStats,
   ActiveView,
+  AppointmentSubview,
 } from "@/lib/types";
 
 export default function AppointmentDashboard() {
@@ -31,6 +34,8 @@ export default function AppointmentDashboard() {
 
   // View Mode: 1. Booking, 2. Appointment, 3. Kanban
   const [activeView, setActiveView] = useState<ActiveView>("booking");
+  // Appointment desk list: picked up with no appointment slip (default) / slip on file
+  const [apptView, setApptView] = useState<AppointmentSubview>("no_slip");
 
   // Data States
   const [orders, setOrders] = useState<AppointmentOrder[]>([]);
@@ -51,7 +56,7 @@ export default function AppointmentDashboard() {
   const [selectedStatus, setSelectedStatus] = useState<string>("ALL");
   const [selectedDeliveryStatus, setSelectedDeliveryStatus] = useState<string>("ALL");
   const [quickDate, setQuickDate] = useState<string>("all");
-  const [dateType, setDateType] = useState<string>("pickupDate");
+  const [dateType, setDateType] = useState<string>("plannedPickupDate");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
   const [sortBy, setSortBy] = useState<string>("createdAt");
@@ -81,6 +86,7 @@ export default function AppointmentDashboard() {
     if (s.view) setActiveView(s.view);
     if (s.channel) setSelectedChannel(s.channel);
     if (s.date) setQuickDate(s.date);
+    if (s.appt) setApptView(s.appt);
     pendingUrlOrderRef.current = s.order ?? null;
   }, []);
 
@@ -124,15 +130,11 @@ export default function AppointmentDashboard() {
   // Global Keyboard Shortcuts (Alt+1 to Alt+3 for view switching)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && e.key === "1") {
+      const order: ActiveView[] = ["upcoming", "booking", "appointment", "kanban", "timeline"];
+      const idx = e.altKey ? Number(e.key) - 1 : -1;
+      if (idx >= 0 && idx < order.length) {
         e.preventDefault();
-        selectView("booking");
-      } else if (e.altKey && e.key === "2") {
-        e.preventDefault();
-        selectView("appointment");
-      } else if (e.altKey && e.key === "3") {
-        e.preventDefault();
-        selectView("kanban");
+        selectView(order[idx]);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -181,7 +183,7 @@ export default function AppointmentDashboard() {
   const drawerOrderId = selectedDrawerOrder?.id;
   useEffect(() => {
     if (!urlReady) return;
-    const next: UrlViewState = { view: activeView, channel: selectedChannel, date: quickDate as any, order: drawerOrderId };
+    const next: UrlViewState = { view: activeView, channel: selectedChannel, date: quickDate as any, appt: apptView, order: drawerOrderId };
     const search = buildUrlViewSearch(next, window.location.search);
     const prev = lastUrlStateRef.current;
     const fromPopState = applyingPopStateRef.current;
@@ -191,7 +193,7 @@ export default function AppointmentDashboard() {
     const url = `${window.location.pathname}${search}${window.location.hash}`;
     if (prev && !fromPopState && isNavigationChange(prev, next)) window.history.pushState(null, "", url);
     else window.history.replaceState(null, "", url);
-  }, [urlReady, activeView, selectedChannel, quickDate, drawerOrderId]);
+  }, [urlReady, activeView, selectedChannel, quickDate, apptView, drawerOrderId]);
 
   // Browser Back / Forward restores the desk, platform and date filter (and closes a stale drawer)
   useEffect(() => {
@@ -202,6 +204,7 @@ export default function AppointmentDashboard() {
       setPage(1);
       setSelectedChannel(s.channel ?? "ALL");
       setQuickDate(s.date ?? "all");
+      setApptView(s.appt ?? "no_slip");
       setSelectedDrawerOrder((cur) => (cur && cur.id === s.order ? cur : null));
     };
     window.addEventListener("popstate", onPopState);
@@ -236,6 +239,9 @@ export default function AppointmentDashboard() {
   // Derive channel counts and total count matching current active tab
   const effectiveChannelCounts = useMemo(() => {
     if (!stats) return {};
+    if (activeView === "upcoming") {
+      return stats.upcomingChannelCounts || {};
+    }
     if (activeView === "booking") {
       return stats.bookingChannelCounts || {};
     }
@@ -247,6 +253,9 @@ export default function AppointmentDashboard() {
 
   const effectiveTotalOrdersCount = useMemo(() => {
     if (!stats) return totalOrders;
+    if (activeView === "upcoming") {
+      return stats.upcomingCount ?? totalOrders;
+    }
     if (activeView === "booking") {
       return stats.bookingCount ?? totalOrders;
     }
@@ -271,6 +280,7 @@ export default function AppointmentDashboard() {
       pageSize: String(effectivePageSize),
       search: searchTerm,
       tab: activeView,
+      appt: apptView,
       channel: selectedChannel,
       courier: selectedCourier,
       warehouse: selectedWarehouse,
@@ -310,6 +320,7 @@ export default function AppointmentDashboard() {
   }, [
     currentUser,
     activeView,
+    apptView,
     page,
     pageSize,
     searchTerm,
@@ -413,13 +424,13 @@ export default function AppointmentDashboard() {
 
   // Synchronize default date filtering field with active view
   // (In booking section all filters based on pickup date; in appointment section on appointment date)
+  // Each desk filters on its own date (plan v3): Upcoming → order date, Ready to Pickup → planned
+  // pickup date, Appointment → actual pickup date (no-slip list) / appointment date (booked list).
   useEffect(() => {
-    if (activeView === "booking") {
-      setDateType("pickupDate");
-    } else if (activeView === "appointment") {
-      setDateType("appointmentDate");
-    }
-  }, [activeView]);
+    setDateType(getDeskDateConfig(activeView, apptView).dateTypes[0].value);
+    // "Not booked" only exists on Ready to Pickup
+    if (activeView !== "booking") setQuickDate((q) => (q === "unplanned" ? "all" : q));
+  }, [activeView, apptView]);
 
   const handleResetFilters = () => {
     setSearchTerm("");
@@ -431,7 +442,7 @@ export default function AppointmentDashboard() {
     setQuickDate("all");
     setStartDate("");
     setEndDate("");
-    setDateType(activeView === "booking" ? "pickupDate" : "appointmentDate");
+    setDateType(getDeskDateConfig(activeView, apptView).dateTypes[0].value);
     setSortBy("createdAt");
     setSortDir("desc");
     setPage(1);
@@ -466,6 +477,7 @@ export default function AppointmentDashboard() {
         }}
         channelCounts={effectiveChannelCounts}
         totalOrdersCount={effectiveTotalOrdersCount}
+        upcomingCount={stats?.upcomingCount}
         bookingCount={stats?.bookingCount}
         appointmentCount={stats?.appointmentCount}
         onRefresh={handleRefresh}
@@ -529,9 +541,27 @@ export default function AppointmentDashboard() {
             onSortChange={handleSortChange}
             onSortDirToggle={handleSortDirToggle}
             onResetFilters={handleResetFilters}
+            activeView={activeView}
+            appointmentSubview={apptView}
           />
 
-        {/* Part 1: Booking & Pickup Desk (Priority: Pickup Data & Dimensions) */}
+        {/* Upcoming: New / In Processing orders not fully packed yet (read-only forecast) */}
+        {activeView === "upcoming" && (
+          <div className="flex-1">
+            <UpcomingView
+              orders={orders}
+              isLoading={isLoadingOrders}
+              page={page}
+              totalOrders={totalOrders}
+              totalPages={totalPages}
+              onPageChange={setPage}
+              onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
+              onQuickNoteClick={(order) => setActiveNoteModal({ order, noteText: order.personalNote || "" })}
+            />
+          </div>
+        )}
+
+        {/* Ready to Pickup ("booking"): fully packed orders, book the truck + planned pickup date */}
         {activeView === "booking" && (
           <div className="flex-1">
             <BookingView
@@ -583,6 +613,13 @@ export default function AppointmentDashboard() {
                   noteText: order.personalNote || "",
                 })
               }
+              subview={apptView}
+              onSubviewChange={(v) => {
+                setApptView(v);
+                setPage(1);
+              }}
+              noSlipCount={stats?.appointmentNoSlipCount}
+              bookedCount={stats?.appointmentBookedCount}
             />
           </div>
         )}

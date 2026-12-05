@@ -7,16 +7,19 @@
  *
  * Pure helpers only (no React, no window) so they can be unit tested.
  */
-import type { ActiveView, QuickDatePreset } from "@/lib/types";
+import type { ActiveView, AppointmentSubview, QuickDatePreset } from "@/lib/types";
 
-export const URL_VIEWS: readonly ActiveView[] = ["booking", "appointment", "kanban", "timeline"];
-export const URL_DATES: readonly QuickDatePreset[] = ["all", "yesterday", "today", "tomorrow", "this_week", "overdue"];
+export const URL_VIEWS: readonly ActiveView[] = ["upcoming", "booking", "appointment", "kanban", "timeline"];
+export const URL_DATES: readonly QuickDatePreset[] = ["all", "yesterday", "today", "tomorrow", "this_week", "overdue", "unplanned"];
+export const URL_APPT_VIEWS: readonly AppointmentSubview[] = ["no_slip", "booked"];
 
 export interface UrlViewState {
   view?: ActiveView;
   /** Platform code or "ALL"; access is checked by the server for every list. */
   channel?: string;
   date?: QuickDatePreset;
+  /** Appointment desk list: "no_slip" (default) or "booked". */
+  appt?: AppointmentSubview;
   /** Order whose details drawer is open. */
   order?: string;
 }
@@ -33,6 +36,8 @@ export function parseUrlViewState(search: string | URLSearchParams | null | unde
   if (CHANNEL_RE.test(channel)) state.channel = channel;
   const date = (params.get("date") || "").trim().toLowerCase();
   if ((URL_DATES as readonly string[]).includes(date)) state.date = date as QuickDatePreset;
+  const appt = (params.get("appt") || "").trim().toLowerCase();
+  if ((URL_APPT_VIEWS as readonly string[]).includes(appt)) state.appt = appt as AppointmentSubview;
   const order = (params.get("order") || "").trim();
   if (ORDER_RE.test(order)) state.order = order;
   return state;
@@ -41,10 +46,11 @@ export function parseUrlViewState(search: string | URLSearchParams | null | unde
 /** Query string for a screen; unrelated params are kept, defaults (booking / ALL / all) left out. */
 export function buildUrlViewSearch(state: UrlViewState, currentSearch = ""): string {
   const params = new URLSearchParams(currentSearch);
-  for (const key of ["view", "channel", "date", "order"]) params.delete(key);
+  for (const key of ["view", "channel", "date", "appt", "order"]) params.delete(key);
   if (state.view && state.view !== "booking") params.set("view", state.view);
   if (state.channel && state.channel !== "ALL") params.set("channel", state.channel);
   if (state.date && state.date !== "all") params.set("date", state.date);
+  if (state.appt && state.appt !== "no_slip" && state.view === "appointment") params.set("appt", state.appt);
   if (state.order) params.set("order", state.order);
   const qs = params.toString();
   return qs ? `?${qs}` : "";
@@ -52,5 +58,9 @@ export function buildUrlViewSearch(state: UrlViewState, currentSearch = ""): str
 
 /** Desk / platform changes add a history entry; date filter and drawer changes only replace it. */
 export function isNavigationChange(prev: UrlViewState, next: UrlViewState): boolean {
-  return (prev.view || "booking") !== (next.view || "booking") || (prev.channel || "ALL") !== (next.channel || "ALL");
+  return (
+    (prev.view || "booking") !== (next.view || "booking") ||
+    (prev.channel || "ALL") !== (next.channel || "ALL") ||
+    (prev.appt || "no_slip") !== (next.appt || "no_slip")
+  );
 }

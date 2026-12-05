@@ -1,6 +1,5 @@
 "use client";
 
-import { DateInput } from "@/components/ui/DateInput";
 import { getOrderTone } from "@/lib/order-tone";
 import React, { useState } from "react";
 import {
@@ -11,7 +10,6 @@ import { BoxDimensionCopyHelper } from "@/components/booking/BoxDimensionCopyHel
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ConsignmentStatusStack } from "@/components/booking/ConsignmentStatusStack";
-import { formatDateDisplay, formatDateInputValue } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
 import {
   Calendar,
@@ -30,6 +28,7 @@ import {
   ListChecks,
   X,
 } from "lucide-react";
+import { PlannedPickupCell } from "@/components/booking/PlannedPickupCell";
 import { BookingDetailModal } from "@/components/booking/BookingDetailModal";
 import { OmWhatsAppBookingModal } from "@/components/booking/OmWhatsAppBookingModal";
 import { isAmazonChannel, isFlipkartFbfOrFksb, getSelectableCouriersForChannel, courierOptionLabel } from "@/lib/courier-defaults";
@@ -70,8 +69,6 @@ export function BookingView({
   const { showToast } = useToast();
 
   const [copiedText, setCopiedText] = useState<string | null>(null);
-  const [editingPickupOrderId, setEditingPickupOrderId] = useState<string | null>(null);
-  const [pickupDateVal, setPickupDateVal] = useState<string>("");
   const [isUpdating, setIsUpdating] = useState(false);
   const [selectedBookingDetailOrder, setSelectedBookingDetailOrder] = useState<AppointmentOrder | null>(null);
   const [whatsAppModalOrder, setWhatsAppModalOrder] = useState<AppointmentOrder | null>(null);
@@ -85,34 +82,6 @@ export function BookingView({
       setTimeout(() => setCopiedText(null), 1800);
     } catch {
       showToast("Failed to copy", "error");
-    }
-  };
-
-  // Save Inline Pickup Date
-  const handleSavePickupDate = async (orderId: string) => {
-    if (!pickupDateVal) {
-      setEditingPickupOrderId(null);
-      return;
-    }
-    setIsUpdating(true);
-    try {
-      const res = await fetch(`/api/orders/${orderId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          pickupDate: pickupDateVal,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to update pickup date");
-
-      showToast("Pickup date updated", "success");
-      setEditingPickupOrderId(null);
-      onOrderUpdated();
-    } catch (err: any) {
-      showToast(err.message || "Failed to update pickup date", "error");
-    } finally {
-      setIsUpdating(false);
     }
   };
 
@@ -152,7 +121,7 @@ export function BookingView({
       <div className="ui-card flex items-center justify-center py-24">
         <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-violet-200 border-t-violet-600" />
-          <span>Loading booking &amp; pickup manifest…</span>
+          <span>Loading ready-to-pickup orders…</span>
         </div>
       </div>
     );
@@ -166,7 +135,13 @@ export function BookingView({
           <table className="ui-table text-xs">
             <thead>
               <tr className="select-none">
-                <th className="ui-th whitespace-nowrap">Order &amp; pickup</th>
+                <th className="ui-th whitespace-nowrap">Order</th>
+                <th className="ui-th whitespace-nowrap">
+                  <div className="flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                    <span>Planned pickup</span>
+                  </div>
+                </th>
                 <th className="ui-th whitespace-nowrap">
                   <div className="flex items-center gap-1.5">
                     <ListChecks className="h-3.5 w-3.5 text-slate-400" />
@@ -188,11 +163,11 @@ export function BookingView({
             <tbody>
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={7}>
                     <div className="ui-empty">
                       <Truck className="h-8 w-8 stroke-[1.5] text-slate-300" />
-                      <p className="font-medium text-slate-700">No consignment orders require booking</p>
-                      <p className="ui-muted">All shipments have been booked or no match found.</p>
+                      <p className="font-medium text-slate-700">No fully packed orders waiting for pickup</p>
+                      <p className="ui-muted">Orders appear here as soon as the packer scans the last box in the main app.</p>
                     </div>
                   </td>
                 </tr>
@@ -202,7 +177,6 @@ export function BookingView({
                   const deliveredTo = (order.customData as any)?.deliveredTo || (order.customData as any)?.warehouseAddress || order.client?.address;
                   const destToCopy = deliveredTo || order.warehouseName || "";
                   const isCopiedDest = copiedText === destToCopy;
-                  const isEditingPickup = editingPickupOrderId === order.id;
 
                   // Channel Default Courier Logic (Rules 4, 5, 6)
                   const isAmz = isAmazonChannel(order.channel);
@@ -256,55 +230,6 @@ export function BookingView({
                             )}
                           </div>
 
-                          {/* Pickup date */}
-                          <div onClick={(e) => e.stopPropagation()}>
-                            {isEditingPickup ? (
-                              <div className="flex items-center gap-1">
-                                <DateInput
-                                  value={pickupDateVal}
-                                  onChange={(e) => setPickupDateVal(e.target.value)}
-                                  className="rounded-md border border-violet-400 bg-white px-2 py-1 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/20"
-                                  autoFocus
-                                />
-                                <button
-                                  type="button"
-                                  disabled={isUpdating}
-                                  onClick={() => handleSavePickupDate(order.id)}
-                                  className="ui-btn-primary ui-btn-sm"
-                                >
-                                  Save
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingPickupOrderId(null)}
-                                  title="Cancel"
-                                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="group/date flex items-center gap-1.5 text-xs">
-                                <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                                <span className="text-slate-500">Pickup</span>
-                                <span className={`font-medium tabular-nums ${order.pickupDate ? "text-slate-900" : "text-slate-400"}`}>
-                                  {order.pickupDate ? formatDateDisplay(order.pickupDate) : "Not set"}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingPickupOrderId(order.id);
-                                    setPickupDateVal(formatDateInputValue(order.pickupDate));
-                                  }}
-                                  title="Edit pickup date"
-                                  className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-slate-400 opacity-0 transition hover:bg-slate-100 hover:text-violet-700 focus:opacity-100 group-hover/date:opacity-100"
-                                >
-                                  <Edit2 className="h-3 w-3" />
-                                </button>
-                              </div>
-                            )}
-                          </div>
-
                           {order.personalNote && (
                             <button
                               type="button"
@@ -319,6 +244,11 @@ export function BookingView({
                             </button>
                           )}
                         </div>
+                      </td>
+
+                      {/* Planned pickup date (this app only; moving it records a reschedule) */}
+                      <td className="ui-td cursor-default" onClick={(e) => e.stopPropagation()}>
+                        <PlannedPickupCell order={order} onSaved={onOrderUpdated} />
                       </td>
 
                       {/* Column 2: statuses mirrored from the Consignment app (read-only badges) */}
@@ -409,19 +339,13 @@ export function BookingView({
                       {/* Column 6: booking actions */}
                       <td className="ui-td cursor-default text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex flex-col items-end gap-1.5">
-                          {/* Next step: move to Appointment / enter CN */}
+                          {/* CN / docket can be entered as soon as the truck is booked */}
                           <button
                             type="button"
-                            onClick={() => {
-                              if (onSwitchToAppointment) {
-                                onSwitchToAppointment(order);
-                              } else {
-                                onOpenOrderDrawer(order);
-                              }
-                            }}
+                            onClick={() => onOpenOrderDrawer(order)}
                             className="ui-btn-primary"
                           >
-                            <span>Enter CN &amp; slot</span>
+                            <span>Enter CN / docket</span>
                             <ArrowRight className="h-3.5 w-3.5" />
                           </button>
 

@@ -9,7 +9,15 @@ import { getAppointmentNotesMap } from "@/lib/appointment-notes";
 import { getEffectiveCourierPartner, getCourierSpellings, getDefaultCourierForChannel } from "@/lib/courier-defaults";
 import {
   BOOKING_FILTER_CONDITIONS,
+  UPCOMING_FILTER_CONDITIONS,
   APPOINTMENT_FILTER_CONDITIONS,
+  APPOINTMENT_NO_SLIP_CONDITION,
+  APPOINTMENT_HAS_SLIP_CONDITION,
+  IN_TRANSIT_ORDER_STATUSES,
+  actualPickupInRange,
+  getActualPickupDate,
+  hasAppointmentSlip,
+  isFullyPacked,
   APPOINTMENT_APP_VISIBILITY,
   DELIVERED_STATUSES,
   KANBAN_STAGES,
@@ -23,6 +31,7 @@ import {
 } from "@/lib/order-filters";
 import { getIstQuickDateWindows, istDayRangeFromInput } from "@/lib/date-utils";
 import { ORDER_ITEMS_ORDER_BY } from "@/lib/order-item-order";
+import { getAllPlannedOrderIds, getOrderIdsWithPlanInRange, getPickupPlansMap } from "@/lib/pickup-plan";
 
 /** Kanban loads each column separately (no 100-row page cap); each column shows at most this many cards. */
 const KANBAN_COLUMN_LIMIT = 200;
@@ -56,6 +65,8 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get("endDate")?.trim();
     const sortBy = searchParams.get("sortBy") || "createdAt";
     const sortDir = (searchParams.get("sortDir") || "desc").toLowerCase() === "asc" ? "asc" : "desc";
+    // Appointment desk split: "no_slip" (picked up, no appointment slip yet) or "booked" (slip on file)
+    const apptView = (searchParams.get("appt") || "no_slip").toLowerCase() === "booked" ? "booked" : "no_slip";
 
     // Drafts, New, cancelled and archived orders never reach the Appointment app
     const whereConditions: any = {
@@ -79,10 +90,15 @@ export async function GET(req: NextRequest) {
       grn_issue: "grn_issues",
       cancelled: "cancelled",
     };
-    if (tab === "booking") {
+    if (tab === "upcoming") {
+      whereConditions.AND.push(...UPCOMING_FILTER_CONDITIONS);
+    } else if (tab === "booking") {
       whereConditions.AND.push(...BOOKING_FILTER_CONDITIONS);
     } else if (tab === "appointment") {
-      whereConditions.AND.push(...APPOINTMENT_FILTER_CONDITIONS);
+      whereConditions.AND.push(
+        ...APPOINTMENT_FILTER_CONDITIONS,
+        apptView === "booked" ? APPOINTMENT_HAS_SLIP_CONDITION : APPOINTMENT_NO_SLIP_CONDITION
+      );
     } else if (TAB_METRIC_ALIASES[tab]) {
       whereConditions.AND.push(...(getMetricConditions(TAB_METRIC_ALIASES[tab], metricWindow) || []));
     }
@@ -142,76 +158,89 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // In booking section all the filter will be based on pickup date, and in appointment section on appointment date
-    const effectiveDateType =
-      tab === "booking"
-        ? (dateType === "pickupDate" || !dateType || dateType === "appointmentDate" ? "pickupDate" : dateType)
-        : tab === "appointment"
-        ? (dateType === "appointmentDate" || !dateType || dateType === "pickupDate" ? "appointmentDate" : dateType)
-        : (dateType || "appointmentDate");
+    /*
+     * Date each section works on (plan v3). The main app's pickupDate is never used:
+     * - Ready to Pickup ("booking"): the planned pickup date kept by this app (LogisticsPickupPlan)
+     * - Appointment, "no slip" list: the actual pickup (dispatch) date
+     * - Appointment, "booked" list: the appointment date
+     * - Upcoming: order date
+     */
+    const w = quickWindows;
+    const quickRange =
+      quickDate === "yesterday"
+        ? { gte: w.yesterdayStart, lt: w.todayStart }
+        : quickDate === "today"
+        ? { gte: w.todayStart, lt: w.tomorrowStart }
+        : quickDate === "tomorrow"
+        ? { gte: w.tomorrowStart, lt: w.dayAfterTomorrowStart }
+        : quickDate === "this_week"
+        ? { gte: w.weekStart, lt: w.weekEnd }
+        : null;
 
-    // Quick Date presets on IST business days (Yesterday, Today, Tomorrow, This Week, Past Due).
-    // Every window is [start, end) — "This Week" ends before next Sunday 00:00 IST.
-    if (quickDate && quickDate !== "all") {
-      const w = quickWindows;
-      const range =
-        quickDate === "yesterday"
-          ? { gte: w.yesterdayStart, lt: w.todayStart }
-          : quickDate === "today"
-          ? { gte: w.todayStart, lt: w.tomorrowStart }
-          : quickDate === "tomorrow"
-          ? { gte: w.tomorrowStart, lt: w.dayAfterTomorrowStart }
-          : quickDate === "this_week"
-          ? { gte: w.weekStart, lt: w.weekEnd }
-          : null;
+    // Explicit From / To bounds: whole IST days, end inclusive
+    const customRange: { gte?: Date; lt?: Date } = {};
+    const startDay = istDayRangeFromInput(startDate);
+    if (startDay) customRange.gte = startDay.start;
+    const endDay = istDayRangeFromInput(endDate);
+    if (endDay) customRange.lt = endDay.end;
+    const hasCustomRange = Boolean(customRange.gte || customRange.lt);
 
-      if (tab === "booking") {
-        // In booking section all filters are based on pickup date
-        if (range) whereConditions.AND.push({ pickupDate: range });
-        // Past due: pickup date before today (IST) and not yet in transit
-        else if (quickDate === "overdue") whereConditions.AND.push(...getPastDueConditions(w.todayStart));
-      } else if (tab === "appointment") {
-        // In appointment section all filters are based on appointment date
-        if (range) whereConditions.AND.push({ appointmentDate: range });
-        else if (quickDate === "overdue") {
+    const CLOSED_ORDER = ["Delivered", "delivered", "DELIVERED", "Cancelled", "CANCELLED", "Archive", "ARCHIVED"];
+    const CLOSED_COURIER = ["Delivered", "delivered", "DELIVERED", "Cancelled", "CANCELLED"];
+
+    if (tab === "booking") {
+      const idRanges: Array<{ gte?: Date; lt?: Date }> = [];
+      if (quickRange) idRanges.push(quickRange);
+      if (quickDate === "overdue") idRanges.push({ lt: w.todayStart }); // missed: planned day passed, still not picked up
+      if (hasCustomRange && (!dateType || dateType === "pickupDate" || dateType === "plannedPickupDate")) idRanges.push(customRange);
+      for (const r of idRanges) whereConditions.AND.push({ id: { in: await getOrderIdsWithPlanInRange(r) } });
+      if (quickDate === "unplanned") whereConditions.AND.push({ id: { notIn: await getAllPlannedOrderIds() } });
+      if (hasCustomRange && ["appointmentDate", "deliveryDate", "orderDate", "createdAt"].includes(dateType)) {
+        whereConditions.AND.push({ [dateType]: customRange });
+      }
+    } else if (tab === "appointment") {
+      if (apptView === "no_slip") {
+        if (quickRange) whereConditions.AND.push(actualPickupInRange(quickRange));
+        else if (quickDate === "overdue") whereConditions.AND.push(actualPickupInRange({ lt: w.todayStart }));
+        if (hasCustomRange) {
           whereConditions.AND.push(
-            { appointmentDate: { lt: w.todayStart } },
-            { OR: [{ status: null }, { status: "" }, { status: { notIn: ["Delivered", "delivered", "DELIVERED", "Cancelled", "CANCELLED", "Archive", "ARCHIVED"] } }] },
-            { OR: [{ courierStatus: null }, { courierStatus: "" }, { courierStatus: { notIn: ["Delivered", "delivered", "DELIVERED", "Cancelled", "CANCELLED"] } }] }
+            dateType === "appointmentDate" ? { appointmentDate: customRange } : actualPickupInRange(customRange)
           );
         }
       } else {
-        // General / Kanban / All Data views
-        if (range) {
-          whereConditions.AND.push({
-            OR: [
-              { appointmentDate: range },
-              { pickupDate: range },
-              { deliveryDate: range },
-              { orderDate: range },
-            ],
-          });
-        } else if (quickDate === "overdue") {
-          whereConditions.AND.push(...getPastDueConditions(w.todayStart));
+        if (quickRange) whereConditions.AND.push({ appointmentDate: quickRange });
+        else if (quickDate === "overdue") {
+          whereConditions.AND.push(
+            { appointmentDate: { lt: w.todayStart } },
+            { OR: [{ status: null }, { status: "" }, { status: { notIn: CLOSED_ORDER } }] },
+            { OR: [{ courierStatus: null }, { courierStatus: "" }, { courierStatus: { notIn: CLOSED_COURIER } }] }
+          );
+        }
+        if (hasCustomRange) {
+          whereConditions.AND.push(
+            dateType === "actualPickupDate" ? actualPickupInRange(customRange) : { appointmentDate: customRange }
+          );
         }
       }
-    }
-
-    // Date range filter: YYYY-MM-DD bounds are whole IST days (end inclusive of that day)
-    if (startDate || endDate) {
-      const validDateFields = ["pickupDate", "appointmentDate", "deliveryDate", "orderDate", "createdAt"];
-      const targetDateField = validDateFields.includes(effectiveDateType)
-        ? effectiveDateType
-        : (tab === "booking" ? "pickupDate" : "appointmentDate");
-      const dateRange: { gte?: Date; lt?: Date } = {};
-
-      const startDay = istDayRangeFromInput(startDate);
-      if (startDay) dateRange.gte = startDay.start;
-      const endDay = istDayRangeFromInput(endDate);
-      if (endDay) dateRange.lt = endDay.end;
-
-      if (dateRange.gte || dateRange.lt) {
-        whereConditions.AND.push({ [targetDateField]: dateRange });
+    } else if (tab === "upcoming") {
+      if (quickRange) whereConditions.AND.push({ orderDate: quickRange });
+      else if (quickDate === "overdue") whereConditions.AND.push({ roExpiryDate: { lt: w.todayStart } });
+      if (hasCustomRange) {
+        const field = ["orderDate", "createdAt", "roExpiryDate"].includes(dateType) ? dateType : "orderDate";
+        whereConditions.AND.push({ [field]: customRange });
+      }
+    } else {
+      // General / Kanban / Timeline views
+      if (quickRange) {
+        whereConditions.AND.push({
+          OR: [{ appointmentDate: quickRange }, { deliveryDate: quickRange }, { orderDate: quickRange }],
+        });
+      } else if (quickDate === "overdue") {
+        whereConditions.AND.push(...getPastDueConditions(w.todayStart));
+      }
+      if (hasCustomRange) {
+        const field = ["appointmentDate", "deliveryDate", "orderDate", "createdAt"].includes(dateType) ? dateType : "appointmentDate";
+        whereConditions.AND.push({ [field]: customRange });
       }
     }
 
@@ -285,6 +314,7 @@ export async function GET(req: NextRequest) {
         take: 1,
         select: { userName: true, timestamp: true },
       },
+      documents: { select: { docType: true } },
       statusHistory: {
         orderBy: { timestamp: "desc" as const },
         take: 1,
@@ -339,6 +369,38 @@ export async function GET(req: NextRequest) {
     // Fetch personal internal notes isolated to Appointment application (safe self-healing)
     const orderIds = orders.map((o) => o.id);
     const notesMap = await getAppointmentNotesMap(orderIds);
+    const plansMap = await getPickupPlansMap(orderIds);
+
+    // Actual pickup = the dispatch event recorded by the main app (status → In Transit, or pickupDone)
+    const dispatchedIds = orders.filter((o) => hasInTransitMarker(o)).map((o) => o.id);
+    const [dispatchHistory, dispatchAudits] = dispatchedIds.length
+      ? await Promise.all([
+          db.orderStatusHistory.findMany({
+            where: { orderId: { in: dispatchedIds }, toStatus: { in: IN_TRANSIT_ORDER_STATUSES, mode: "insensitive" } },
+            select: { orderId: true, toStatus: true, timestamp: true },
+          }),
+          db.auditLog.findMany({
+            where: {
+              orderId: { in: dispatchedIds },
+              OR: [
+                { fieldChanged: "pickupDone", newValue: { in: ["true", "1"] } },
+                { action: "STATUS_CHANGE", newValue: { in: IN_TRANSIT_ORDER_STATUSES, mode: "insensitive" } },
+              ],
+            },
+            select: { orderId: true, action: true, fieldChanged: true, newValue: true, timestamp: true },
+          }),
+        ])
+      : [[], []];
+    const actualPickupById = new Map<string, Date | null>();
+    for (const id of dispatchedIds) {
+      actualPickupById.set(
+        id,
+        getActualPickupDate({
+          statusHistory: dispatchHistory.filter((h) => h.orderId === id),
+          auditLogs: dispatchAudits.filter((a) => a.orderId === id),
+        })
+      );
+    }
 
     // Enrich orders with boxDimensionGroups, audit info, and isolated personal notes
     const enrichedOrders = orders.map((order) => {
@@ -362,9 +424,15 @@ export async function GET(req: NextRequest) {
 
       const noteItem = notesMap.get(order.id);
       const effectiveCourier = getEffectiveCourierPartner(order.channel, order.courierPartner);
+      const { documents, ...orderFields } = order;
+      const actualPickup = actualPickupById.get(order.id) ?? null;
 
       return {
-        ...toClientOrder(order),
+        ...toClientOrder(orderFields),
+        isFullyPacked: isFullyPacked(order),
+        hasAppointmentSlip: hasAppointmentSlip({ documents }),
+        actualPickupDate: actualPickup ? actualPickup.toISOString() : null,
+        pickupPlan: plansMap.get(order.id) ?? null,
         courierPartner: effectiveCourier,
         boxDimensionGroups,
         trackingLink: order.trackingLink || null, // No automatic external URL generation

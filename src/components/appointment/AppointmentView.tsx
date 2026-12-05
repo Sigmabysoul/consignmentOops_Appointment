@@ -5,11 +5,12 @@ import { getOrderTone } from "@/lib/order-tone";
 import React, { useState } from "react";
 import {
   AppointmentOrder,
+  AppointmentSubview,
   CourierPresetItem,
 } from "@/lib/types";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { formatDateDisplay, formatDateInputValue } from "@/lib/date-utils";
+import { formatDateDisplay, formatDateInputValue, formatDateTimeDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
 import { DelhiveryTrackingRefresh, DelhiveryTrackingTag } from "@/components/delhivery/DelhiveryTrackingTag";
 import { MarkDeliveredModal } from "@/components/delivery/MarkDeliveredModal";
@@ -26,6 +27,9 @@ import {
   ExternalLink,
   Truck,
   Lock,
+  FileWarning,
+  FileCheck2,
+  PackageCheck,
 } from "lucide-react";
 
 interface AppointmentViewProps {
@@ -42,6 +46,11 @@ interface AppointmentViewProps {
   onOrderUpdated: () => void;
   onQuickNoteClick?: (order: AppointmentOrder) => void;
   onOpenPresets?: () => void;
+  /** Which list is shown: picked up without an appointment slip, or slip on file. */
+  subview?: AppointmentSubview;
+  onSubviewChange?: (v: AppointmentSubview) => void;
+  noSlipCount?: number;
+  bookedCount?: number;
 }
 
 export function AppointmentView({
@@ -58,6 +67,10 @@ export function AppointmentView({
   onOrderUpdated,
   onQuickNoteClick,
   onOpenPresets,
+  subview = "no_slip",
+  onSubviewChange,
+  noSlipCount,
+  bookedCount,
 }: AppointmentViewProps) {
   const { showToast } = useToast();
 
@@ -136,19 +149,62 @@ export function AppointmentView({
   const [deliverOrder, setDeliverOrder] = useState<AppointmentOrder | null>(null);
   const handleMarkDelivered = (order: AppointmentOrder) => setDeliverOrder(order);
 
+  const subTabs = (
+    <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Appointment lists">
+      {([
+        { key: "no_slip", label: "Picked up · no appointment slip", count: noSlipCount, icon: FileWarning, tone: "rose" },
+        { key: "booked", label: "Appointment booked", count: bookedCount, icon: FileCheck2, tone: "emerald" },
+      ] as const).map(({ key, label, count, icon: Icon, tone }) => {
+        const active = subview === key;
+        return (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onSubviewChange?.(key)}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+              active
+                ? tone === "rose"
+                  ? "border-rose-300 bg-rose-50 text-rose-800 shadow-sm"
+                  : "border-emerald-300 bg-emerald-50 text-emerald-800 shadow-sm"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            <span>{label}</span>
+            {typeof count === "number" && (
+              <span
+                className={`rounded-full px-1.5 text-[10px] font-bold tabular-nums ${
+                  key === "no_slip" && count > 0 ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-700"
+                }`}
+              >
+                {count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   if (isLoading) {
     return (
+      <div className="space-y-3">
+      {subTabs}
       <div className="ui-card flex items-center justify-center py-24">
         <div className="flex items-center gap-2 text-sm text-slate-500">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-violet-600" />
           <span>Loading appointment manifest…</span>
         </div>
       </div>
+      </div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
+      {subTabs}
       <DelhiveryTrackingRefresh orders={orders} onRefreshed={onOrderUpdated} />
       <ShiprocketTrackingRefresh orders={orders} onRefreshed={onOrderUpdated} />
 
@@ -173,8 +229,14 @@ export function AppointmentView({
                   <td colSpan={6}>
                     <div className="ui-empty">
                       <Calendar className="h-8 w-8 text-slate-300" />
-                      <p className="font-medium text-slate-700">No in-transit shipments</p>
-                      <p className="ui-muted">Orders move to the appointment desk once they are in transit.</p>
+                      <p className="font-medium text-slate-700">
+                        {subview === "no_slip" ? "Every picked-up order has an appointment slip" : "No booked appointments"}
+                      </p>
+                      <p className="ui-muted">
+                        {subview === "no_slip"
+                          ? "Orders land here the moment they are picked up (In Transit) until an appointment slip is uploaded."
+                          : "Orders move here once their appointment slip is uploaded."}
+                      </p>
                     </div>
                   </td>
                 </tr>
@@ -208,6 +270,21 @@ export function AppointmentView({
                           </div>
 
                           <ChannelBadge channel={order.channel} size="sm" />
+
+                          <div
+                            className="flex items-center gap-1 text-[11px] text-slate-600"
+                            title={
+                              order.pickupPlan
+                                ? `Planned ${formatDateDisplay(order.pickupPlan.plannedPickupDate)}${order.pickupPlan.rescheduleCount ? ` · moved ${order.pickupPlan.rescheduleCount}×` : ""}`
+                                : undefined
+                            }
+                          >
+                            <PackageCheck className="h-3.5 w-3.5 text-violet-500" />
+                            <span className="text-slate-400">Picked up</span>
+                            <span className="font-medium tabular-nums text-slate-800">
+                              {order.actualPickupDate ? formatDateTimeDisplay(order.actualPickupDate) : "time not recorded"}
+                            </span>
+                          </div>
 
                           {order.courierPartner && (
                             <div className="flex items-center gap-1 text-xs text-slate-600">

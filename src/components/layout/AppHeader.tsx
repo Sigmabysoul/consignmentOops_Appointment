@@ -12,6 +12,8 @@ import {
   ExternalLink,
   Calendar,
   Sliders,
+  Hourglass,
+  Check,
 } from "lucide-react";
 import { SessionUser, ActiveView } from "@/lib/types";
 import { useRouter } from "next/navigation";
@@ -36,10 +38,11 @@ const PLATFORMS: PlatformDef[] = [
   { code: "AMAZON_FBA", name: "Amazon FBA", dot: "bg-red-300", gradient: "from-orange-600 to-red-600" },
 ];
 
-/** The three desks, in workflow order. */
+/** The desks, in workflow order (plan v3). "booking" is the Ready to Pickup desk. */
 const VIEWS: Array<{ view: ActiveView; label: string; title: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { view: "booking", label: "Booking", title: "Booking & pickup desk: printed orders waiting for a carrier", icon: Truck },
-  { view: "appointment", label: "Appointment", title: "Appointment & CN desk: in-transit orders", icon: Calendar },
+  { view: "upcoming", label: "Upcoming", title: "New and In Processing orders that are not fully packed yet: pickups to plan for", icon: Hourglass },
+  { view: "booking", label: "Ready to Pickup", title: "Fully packed orders: book the truck and set the planned pickup date", icon: Truck },
+  { view: "appointment", label: "Appointment", title: "Picked-up (in transit) orders: book the delivery appointment", icon: Calendar },
   { view: "kanban", label: "Kanban", title: "Remaining vs gone", icon: Kanban },
 ];
 
@@ -51,6 +54,7 @@ interface AppHeaderProps {
   onSelectPlatform: (platform: string) => void;
   channelCounts?: Record<string, number>;
   totalOrdersCount?: number;
+  upcomingCount?: number;
   bookingCount?: number;
   appointmentCount?: number;
   onRefresh?: () => void;
@@ -66,6 +70,7 @@ export function AppHeader({
   onSelectPlatform,
   channelCounts = {},
   totalOrdersCount = 0,
+  upcomingCount,
   bookingCount,
   appointmentCount,
   onRefresh,
@@ -75,11 +80,16 @@ export function AppHeader({
   const router = useRouter();
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const [platformMenuOpen, setPlatformMenuOpen] = useState(false);
+  const platformRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setUserMenuOpen(false);
+      }
+      if (platformRef.current && !platformRef.current.contains(e.target as Node)) {
+        setPlatformMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
@@ -106,7 +116,8 @@ export function AppHeader({
     .toUpperCase();
 
   const viewCount = (view: ActiveView): number | undefined =>
-    view === "booking" ? bookingCount : view === "appointment" ? appointmentCount : undefined;
+    view === "upcoming" ? upcomingCount : view === "booking" ? bookingCount : view === "appointment" ? appointmentCount : undefined;
+  const platformCount = (code: string) => (code === "ALL" ? totalOrdersCount : channelCounts[code] || 0);
 
   const currentPlatform = PLATFORMS.find((p) => p.code === selectedPlatform) || PLATFORMS[0];
 
@@ -124,6 +135,56 @@ export function AppHeader({
           <div className="hidden leading-tight sm:block">
             <div className="text-sm font-black tracking-tight text-white">Logistics WorkHub</div>
             <div className="text-[10px] font-medium uppercase tracking-wider text-white/70">Appointment &amp; dispatch desk</div>
+          </div>
+
+          {/* Platform picker: one dropdown instead of a row of chips */}
+          <div className="relative ml-1" ref={platformRef}>
+            <button
+              type="button"
+              onClick={() => setPlatformMenuOpen((v) => !v)}
+              aria-haspopup="listbox"
+              aria-expanded={platformMenuOpen}
+              className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-white/25 bg-white/15 px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/25"
+              title="Platform"
+            >
+              <span className={`h-2 w-2 rounded-full border border-black/10 ${currentPlatform.dot}`} />
+              <span className="max-w-[130px] truncate">{currentPlatform.name}</span>
+              <span className="rounded-full bg-white/25 px-1.5 text-[10px] tabular-nums">{platformCount(currentPlatform.code)}</span>
+              <ChevronDown className={`h-3.5 w-3.5 text-white/80 transition-transform ${platformMenuOpen ? "rotate-180" : ""}`} />
+            </button>
+            {platformMenuOpen && (
+              <div
+                role="listbox"
+                className="animate-slide-up absolute left-0 z-50 mt-2 w-60 rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl"
+              >
+                {PLATFORMS.map((platform) => {
+                  const active = selectedPlatform === platform.code;
+                  const count = platformCount(platform.code);
+                  return (
+                    <button
+                      key={platform.code}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onClick={() => {
+                        onSelectPlatform(platform.code);
+                        setPlatformMenuOpen(false);
+                      }}
+                      className={`flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs font-medium transition hover:bg-slate-100 ${
+                        active ? "bg-indigo-50 text-indigo-800" : "text-slate-700"
+                      }`}
+                    >
+                      <span className={`h-2.5 w-2.5 rounded-full border border-black/10 ${platform.code === "ALL" ? "bg-indigo-500" : platform.dot}`} />
+                      <span className="flex-1">{platform.name}</span>
+                      <span className={`rounded-full px-1.5 text-[10px] font-bold tabular-nums ${count > 0 ? "bg-slate-100 text-slate-700" : "text-slate-300"}`}>
+                        {count}
+                      </span>
+                      {active ? <Check className="h-3.5 w-3.5 text-indigo-600" /> : <span className="w-3.5" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -243,40 +304,6 @@ export function AppHeader({
         </div>
       </div>
 
-      {/* Row 2: channel filter */}
-      <div className="border-t border-white/15 bg-black/10">
-        <div className="ui-page flex items-center gap-1.5 overflow-x-auto py-2 scrollbar-none">
-          {PLATFORMS.map((platform) => {
-            const active = selectedPlatform === platform.code;
-            const count = platform.code === "ALL" ? totalOrdersCount : channelCounts[platform.code] || 0;
-            return (
-              <button
-                key={platform.code}
-                type="button"
-                onClick={() => onSelectPlatform(platform.code)}
-                aria-pressed={active}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-bold transition ${
-                  active
-                    ? "border-white bg-white text-gray-900 shadow-md"
-                    : "border-white/25 bg-white/10 text-white/90 hover:bg-white/20 hover:text-white"
-                }`}
-              >
-                <span className={`h-2 w-2 rounded-full border border-black/10 ${active && platform.code === "ALL" ? "bg-indigo-500" : platform.dot}`} />
-                <span>{platform.name}</span>
-                {count > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 text-[10px] font-bold tabular-nums ${
-                      active ? "bg-indigo-600 text-white" : "bg-white/20 text-white"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
     </header>
   );
 }

@@ -13,7 +13,68 @@ import {
   Calendar,
   Filter,
 } from "lucide-react";
-import { CourierPresetItem } from "@/lib/types";
+import { ActiveView, AppointmentSubview, CourierPresetItem } from "@/lib/types";
+
+/** Which date each desk's quick dates and range work on (plan v3; the main app's pickupDate is not used). */
+export function getDeskDateConfig(view: ActiveView | undefined, appt: AppointmentSubview = "no_slip") {
+  if (view === "upcoming") {
+    return {
+      basis: "order date",
+      overdueLabel: "RO expired",
+      showUnplanned: false,
+      dateTypes: [
+        { value: "orderDate", label: "Order date" },
+        { value: "roExpiryDate", label: "RO expiry" },
+        { value: "createdAt", label: "Created date" },
+      ],
+    };
+  }
+  if (view === "booking") {
+    return {
+      basis: "planned pickup date",
+      overdueLabel: "Missed pickup",
+      showUnplanned: true,
+      dateTypes: [
+        { value: "plannedPickupDate", label: "Planned pickup" },
+        { value: "orderDate", label: "Order date" },
+        { value: "createdAt", label: "Created date" },
+      ],
+    };
+  }
+  if (view === "appointment" && appt === "no_slip") {
+    return {
+      basis: "actual pickup date",
+      overdueLabel: "Picked up before today",
+      showUnplanned: false,
+      dateTypes: [
+        { value: "actualPickupDate", label: "Picked up on" },
+        { value: "appointmentDate", label: "Appt date" },
+      ],
+    };
+  }
+  if (view === "appointment") {
+    return {
+      basis: "appointment date",
+      overdueLabel: "Past due",
+      showUnplanned: false,
+      dateTypes: [
+        { value: "appointmentDate", label: "Appt date" },
+        { value: "actualPickupDate", label: "Picked up on" },
+      ],
+    };
+  }
+  return {
+    basis: "appointment / delivery / order date",
+    overdueLabel: "Past due",
+    showUnplanned: false,
+    dateTypes: [
+      { value: "appointmentDate", label: "Appt date" },
+      { value: "deliveryDate", label: "Delivery date" },
+      { value: "orderDate", label: "Order date" },
+      { value: "createdAt", label: "Created date" },
+    ],
+  };
+}
 
 export interface FilterToolbarProps {
   searchTerm: string;
@@ -41,6 +102,8 @@ export interface FilterToolbarProps {
   onSortChange: (field: string) => void;
   onSortDirToggle: () => void;
   onResetFilters: () => void;
+  activeView?: ActiveView;
+  appointmentSubview?: AppointmentSubview;
 }
 
 export function FilterToolbar({
@@ -69,7 +132,10 @@ export function FilterToolbar({
   onSortChange,
   onSortDirToggle,
   onResetFilters,
+  activeView,
+  appointmentSubview,
 }: FilterToolbarProps) {
+  const deskDates = getDeskDateConfig(activeView, appointmentSubview);
   const availableStatuses = [
     "Pending",
     "Tracking Assigned",
@@ -82,7 +148,6 @@ export function FilterToolbar({
   const sortOptions = [
     { value: "appointmentDate", label: "Appointment Date" },
     { value: "deliveryDate", label: "Delivery Date" },
-    { value: "pickupDate", label: "Pickup Date" },
     { value: "orderDate", label: "Order Date" },
     { value: "createdAt", label: "Created Date" },
     { value: "roPoNumber", label: "RO / PO Number" },
@@ -190,7 +255,8 @@ export function FilterToolbar({
             { id: "today", label: "Today" },
             { id: "tomorrow", label: "Tomorrow" },
             { id: "this_week", label: "This week" },
-            { id: "overdue", label: "Past due" },
+            ...(deskDates.showUnplanned ? [{ id: "unplanned", label: "Not booked" }] : []),
+            { id: "overdue", label: deskDates.overdueLabel },
           ].map((pill) => {
             const active = quickDate === pill.id;
             return (
@@ -205,6 +271,7 @@ export function FilterToolbar({
               </button>
             );
           })}
+          <span className="hidden whitespace-nowrap px-2 text-[11px] text-slate-400 lg:inline">by {deskDates.basis}</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -230,11 +297,11 @@ export function FilterToolbar({
           <div className="flex items-center gap-1.5 border-l border-slate-200 pl-2">
             <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             <select value={dateType} onChange={(e) => onDateTypeChange(e.target.value)} className={field} title="Which date the range filters on">
-              <option value="pickupDate">Pickup date</option>
-              <option value="appointmentDate">Appt date</option>
-              <option value="deliveryDate">Delivery date</option>
-              <option value="orderDate">Order date</option>
-              <option value="createdAt">Created date</option>
+              {deskDates.dateTypes.map((dt) => (
+                <option key={dt.value} value={dt.value}>
+                  {dt.label}
+                </option>
+              ))}
             </select>
             <DateInput value={startDate} onChange={(e) => onStartDateChange(e.target.value)} className={`${field} cursor-text`} title="Start date filter" />
             <span className="text-xs text-slate-400">to</span>

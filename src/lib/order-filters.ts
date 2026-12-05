@@ -8,13 +8,12 @@ export const BASE_ORDER_WHERE: Prisma.ConsignmentOrderWhereInput = {
 };
 
 /**
- * Orders that never reach the Appointment app: drafts, not-yet-processing (New / Pending),
- * cancelled and archived. An order appears only once the main app moves it to In Processing,
- * and stays through In Transit, Delivered and GRN Issue.
+ * Orders that never reach the Appointment app: drafts, cancelled and archived. New / Pending
+ * orders are shown (Upcoming section, plan v3) so logistics can see pickups coming; an order then
+ * stays through In Processing, Packed, In Transit, Delivered and GRN Issue.
  */
 export const HIDDEN_FROM_APPOINTMENT_STATUSES = [
   "Draft", "draft", "DRAFT", "Pending Approval",
-  "New", "new", "NEW", "Pending", "pending", "PENDING",
   "Cancelled", "cancelled", "CANCELLED", "Canceled", "CANCELED",
   "Archive", "archive", "ARCHIVE", "Archived", "archived", "ARCHIVED", "Rejected",
 ];
@@ -56,6 +55,7 @@ export const IN_TRANSIT_COURIER_STATUSES = [
 export const IN_TRANSIT_ORDER_STATUSES = ["In Transit", "in transit", "IN TRANSIT", "Dispatched", "dispatched"];
 export const DELIVERED_STATUSES = ["Delivered", "delivered", "DELIVERED"];
 export const GRN_ISSUE_STATUSES = ["GRN Issue", "GRN ISSUE", "grn issue"];
+export const PACKED_ORDER_STATUSES = ["Packed", "packed", "PACKED"];
 const BOOKING_EXCLUDED_COURIER_STATUSES = [
   ...IN_TRANSIT_COURIER_STATUSES, ...DELIVERED_STATUSES, "Cancelled", "cancelled", ...GRN_ISSUE_STATUSES,
 ];
@@ -109,41 +109,101 @@ const NOT_DISPATCHED_CONDITIONS: Prisma.ConsignmentOrderWhereInput[] = [
   FULFILMENT_NOT_DISPATCHED,
 ];
 
-/**
- * Filter conditions for the Booking Desk:
- * Rule 3: Only show orders when packaging slip is marked printed by printing team
- * Rule 2: In-transit orders move to appointment desk, so exclude in-transit / dispatched
- *         (incl. customData.fulfilmentStatus "Dispatched") / delivered / cancelled
+/*
+ * Plan v3 sections. Every visible, not-yet-dispatched order is in exactly one of Upcoming /
+ * Ready to Pickup; dispatched (picked-up) orders are on the Appointment desk.
+ *
+ * "Fully packed" is what the main app writes when the packer scans the last box
+ * (consignment/src/app/api/packer/scan/route.ts): boxesPacked = true, status "Packed",
+ * customData.fulfilmentStatus "Packed".
  */
-export const BOOKING_FILTER_CONDITIONS: Prisma.ConsignmentOrderWhereInput[] = [
-  // Packaging slip printed condition
+export const FULLY_PACKED_CONDITION: Prisma.ConsignmentOrderWhereInput = {
+  OR: [
+    { boxesPacked: true },
+    { status: { in: PACKED_ORDER_STATUSES } },
+    { customData: { path: ["fulfilmentStatus"], equals: "Packed" } },
+  ],
+};
+
+/** Exact negation of FULLY_PACKED_CONDITION (null-safe). */
+export const NOT_FULLY_PACKED_CONDITIONS: Prisma.ConsignmentOrderWhereInput[] = [
+  { boxesPacked: false },
+  { OR: [{ status: null }, { status: { notIn: PACKED_ORDER_STATUSES } }] },
   {
     OR: [
-      { docsPrinted: true },
+      { customData: { path: ["fulfilmentStatus"], equals: Prisma.AnyNull } },
+      { NOT: { customData: { path: ["fulfilmentStatus"], equals: "Packed" } } },
+    ],
+  },
+];
+
+/**
+ * Ready to Pickup (the "booking" desk): fully packed in the main app and not yet picked up
+ * (not in transit / delivered / cancelled / GRN). The truck is booked from here.
+ */
+export const BOOKING_FILTER_CONDITIONS: Prisma.ConsignmentOrderWhereInput[] = [
+  FULLY_PACKED_CONDITION,
+  ...NOT_DISPATCHED_CONDITIONS,
+];
+
+/** Upcoming: New / In Processing orders that are not fully packed yet (pickups to plan for). */
+export const UPCOMING_FILTER_CONDITIONS: Prisma.ConsignmentOrderWhereInput[] = [
+  ...NOT_FULLY_PACKED_CONDITIONS,
+  ...NOT_DISPATCHED_CONDITIONS,
+];
+
+/** OrderDocument.docType values of an appointment slip (same as the APPOINTMENT_SLIP slot in order-documents.ts). */
+export const APPOINTMENT_SLIP_DOC_TYPES = ["APPOINTMENT_SLIP", "APPOINTMENT_PASS"];
+
+/** Appointment desk split: picked up but no appointment slip uploaded yet (needs action). */
+export const APPOINTMENT_NO_SLIP_CONDITION: Prisma.ConsignmentOrderWhereInput = {
+  documents: { none: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } },
+};
+/** Appointment desk split: an appointment slip is on file. */
+export const APPOINTMENT_HAS_SLIP_CONDITION: Prisma.ConsignmentOrderWhereInput = {
+  documents: { some: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } },
+};
+
+export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked"] as const;
+export type AppointmentSubview = (typeof APPOINTMENT_SUBVIEWS)[number];
+
+/**
+ * Orders whose actual pickup (dispatch) happened inside `range`. The main app records the
+ * dispatch as a status change to In Transit / Dispatched, or as pickupDone = true in the audit log
+ * (same events its own audit timeline uses).
+ */
+export function actualPickupInRange(range: { gte?: Date; lt?: Date }): Prisma.ConsignmentOrderWhereInput {
+  return {
+    OR: [
+      { statusHistory: { some: { toStatus: { in: IN_TRANSIT_ORDER_STATUSES, mode: "insensitive" }, timestamp: range } } },
+      { auditLogs: { some: { fieldChanged: "pickupDone", newValue: { in: ["true", "1"] }, timestamp: range } } },
       {
-        customData: {
-          path: ["documentPrintStatus", "PACKAGING_SLIP", "isPrinted"],
-          equals: true,
-        },
-      },
-      {
-        customData: {
-          path: ["packagingSlipPrinted"],
-          equals: true,
-        },
-      },
-      {
-        documents: {
-          some: {
-            docType: "PACKAGING_SLIP",
-          },
+        auditLogs: {
+          some: { action: "STATUS_CHANGE", newValue: { in: IN_TRANSIT_ORDER_STATUSES, mode: "insensitive" }, timestamp: range },
         },
       },
     ],
-  },
-  // Exclude in-transit / dispatched / delivered / cancelled
-  ...NOT_DISPATCHED_CONDITIONS,
-];
+  };
+}
+
+/** Earliest dispatch event among loaded history rows; null when none is on record. Mirrors actualPickupInRange. */
+export function getActualPickupDate(o: {
+  statusHistory?: Array<{ toStatus?: string | null; timestamp?: string | Date | null }> | null;
+  auditLogs?: Array<{ action?: string | null; fieldChanged?: string | null; newValue?: string | null; timestamp?: string | Date | null }> | null;
+}): Date | null {
+  const transit = IN_TRANSIT_ORDER_STATUSES.map((x) => x.toLowerCase());
+  const times: number[] = [];
+  for (const h of o.statusHistory || []) {
+    if (transit.includes(lc(h.toStatus)) && h.timestamp) times.push(new Date(h.timestamp).getTime());
+  }
+  for (const a of o.auditLogs || []) {
+    const isPickup = a.fieldChanged === "pickupDone" && ["true", "1"].includes(String(a.newValue ?? ""));
+    const isTransit = a.action === "STATUS_CHANGE" && transit.includes(lc(a.newValue));
+    if ((isPickup || isTransit) && a.timestamp) times.push(new Date(a.timestamp).getTime());
+  }
+  const valid = times.filter((t) => !isNaN(t));
+  return valid.length ? new Date(Math.min(...valid)) : null;
+}
 
 /**
  * Filter conditions for the Appointment Desk:
@@ -175,6 +235,7 @@ export interface OrderStageFields {
   courierStatus?: string | null;
   pickupDone?: boolean | null;
   docsPrinted?: boolean | null;
+  boxesPacked?: boolean | null;
   customData?: unknown;
   documents?: Array<{ docType?: string | null }> | null;
   trackingId?: string | null;
@@ -228,9 +289,24 @@ function isNotDispatched(o: OrderStageFields): boolean {
   );
 }
 
-/** Mirrors BOOKING_FILTER_CONDITIONS. Never true together with isOnAppointmentDesk. */
+/** Mirrors FULLY_PACKED_CONDITION. */
+export function isFullyPacked(o: OrderStageFields): boolean {
+  return o.boxesPacked === true || inList(PACKED_ORDER_STATUSES, o.status) || fulfilmentOf(o) === "Packed";
+}
+
+/** Mirrors BOOKING_FILTER_CONDITIONS (Ready to Pickup). Never true together with isOnAppointmentDesk. */
 export function isOnBookingDesk(o: OrderStageFields): boolean {
-  return isPackagingSlipPrinted(o) && isNotDispatched(o);
+  return isFullyPacked(o) && isNotDispatched(o);
+}
+
+/** Mirrors UPCOMING_FILTER_CONDITIONS. Never true together with isOnBookingDesk / isOnAppointmentDesk. */
+export function isOnUpcomingDesk(o: OrderStageFields): boolean {
+  return !isFullyPacked(o) && isNotDispatched(o);
+}
+
+/** True when an appointment slip is among the loaded documents. Mirrors APPOINTMENT_HAS_SLIP_CONDITION. */
+export function hasAppointmentSlip(o: OrderStageFields): boolean {
+  return !!o.documents?.some((d) => APPOINTMENT_SLIP_DOC_TYPES.includes(String(d?.docType || "").toUpperCase()));
 }
 
 export function isGrnIssueOrder(o: OrderStageFields): boolean {

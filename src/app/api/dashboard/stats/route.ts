@@ -5,7 +5,10 @@ import { db } from "@/lib/db";
 import { normalizeChannelCode } from "@/lib/channel-aliases";
 import {
   BOOKING_FILTER_CONDITIONS,
+  UPCOMING_FILTER_CONDITIONS,
   APPOINTMENT_FILTER_CONDITIONS,
+  APPOINTMENT_NO_SLIP_CONDITION,
+  APPOINTMENT_HAS_SLIP_CONDITION,
   APPOINTMENT_APP_VISIBILITY,
   getMetricConditions,
   type MetricKey,
@@ -32,8 +35,10 @@ export async function GET(req: NextRequest) {
       AND: [...APPOINTMENT_APP_VISIBILITY, channelScopeWhere(user)],
     };
 
-    // Booking Desk specific query filter:
-    // Only orders whose packaging slip is marked printed, not in transit / delivered / cancelled
+    // Upcoming: New / In Processing, not fully packed yet
+    const upcomingWhere = { AND: [...baseWhere.AND, ...UPCOMING_FILTER_CONDITIONS] };
+
+    // Ready to Pickup (booking desk): fully packed, not yet picked up
     const bookingWhere = {
       AND: [
         ...baseWhere.AND,
@@ -72,6 +77,10 @@ export async function GET(req: NextRequest) {
       appointmentCount,
       appointmentGroups,
       warehousesRaw,
+      upcomingCount,
+      upcomingGroups,
+      appointmentNoSlipCount,
+      appointmentBookedCount,
     ] = await Promise.all([
       // Total orders
       db.consignmentOrder.count({
@@ -144,7 +153,23 @@ export async function GET(req: NextRequest) {
         select: { warehouseName: true },
         distinct: ["warehouseName"],
       }),
+
+      // Upcoming: total + channels
+      db.consignmentOrder.count({ where: upcomingWhere }),
+      db.consignmentOrder.groupBy({ by: ["channel"], where: upcomingWhere, _count: { id: true } }),
+
+      // Appointment desk split: picked up without an appointment slip / slip on file
+      db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_NO_SLIP_CONDITION] } }),
+      db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_HAS_SLIP_CONDITION] } }),
     ]);
+
+    const upcomingChannelCounts: Record<string, number> = {};
+    for (const g of (upcomingGroups as Array<{ channel: string; _count: { id: number } }>)) {
+      if (g.channel) {
+        const key = normalizeChannelCode(g.channel) || g.channel.toUpperCase();
+        upcomingChannelCounts[key] = (upcomingChannelCounts[key] || 0) + g._count.id;
+      }
+    }
 
     // Channel counts for All Data
     const channelCounts: Record<string, number> = {};
@@ -185,7 +210,10 @@ export async function GET(req: NextRequest) {
     let activeTotalCount = totalOrders;
     let activeChannelCounts = channelCounts;
 
-    if (tabParam === "booking") {
+    if (tabParam === "upcoming") {
+      activeTotalCount = upcomingCount;
+      activeChannelCounts = upcomingChannelCounts;
+    } else if (tabParam === "booking") {
       activeTotalCount = bookingCount;
       activeChannelCounts = bookingChannelCounts;
     } else if (tabParam === "appointment") {
@@ -196,8 +224,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       stats: {
         totalOrders,
+        upcomingCount,
+        upcomingChannelCounts,
         bookingCount,
         appointmentCount,
+        appointmentNoSlipCount,
+        appointmentBookedCount,
         bookingChannelCounts,
         appointmentChannelCounts,
         activeTotalCount,

@@ -10,7 +10,7 @@ import { normalizeChannelCode } from "../src/lib/channel-aliases";
 
 describe("Tab Filters and Scope Counters Verification", () => {
   describe("1. Booking Desk Filter Rules", () => {
-    it("1.1 Booking filter requires packaging slip to be printed", () => {
+    it("1.1 Ready to Pickup filter requires the order to be fully packed (plan v3)", () => {
       // Order with packaging slip marked printed
       const eligibleBookingOrder = {
         docsPrinted: true,
@@ -28,7 +28,7 @@ describe("Tab Filters and Scope Counters Verification", () => {
       };
 
       // Verify filter structure
-      assert.ok(BOOKING_FILTER_CONDITIONS.length >= 3, "Booking conditions must check docsPrinted, pickupDone, and status");
+      assert.ok(BOOKING_FILTER_CONDITIONS.length >= 3, "Ready to Pickup conditions must check fully packed, pickupDone, and status");
       assert.strictEqual(BOOKING_FILTER_CONDITIONS[1].pickupDone, false, "Must exclude pickupDone orders");
     });
 

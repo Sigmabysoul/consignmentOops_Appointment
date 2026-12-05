@@ -17,7 +17,7 @@ const ROS = {
   transit: `TESTVIS-TRN-${S}`,
 };
 
-describe("Appointment app shows only orders from In Processing onward; GRN / cancel are main-app only", () => {
+describe("Appointment app shows orders from New onward (plan v3 Upcoming); GRN / cancel are main-app only", () => {
   let token = "";
   const ids: Record<string, string> = {};
   const auth = () => ({ Authorization: `Bearer ${token}` });
@@ -43,13 +43,14 @@ describe("Appointment app shows only orders from In Processing onward; GRN / can
     await db.consignmentOrder.deleteMany({ where: { roPoNumber: { in: Object.values(ROS) } } });
   });
 
-  it("1. list (All Data, Kanban source) excludes Draft, New, Cancelled, Archived", async () => {
+  it("1. list (All Data, Kanban source) excludes Draft, Cancelled, Archived; New shows (Upcoming)", async () => {
     const res = await listOrders(new NextRequest(`http://localhost:3001/api/orders?tab=all&search=TESTVIS-&pageSize=100`, { headers: auth() }));
     const body = await res.json();
     const ros = new Set((body.orders || []).map((o: any) => o.roPoNumber));
     assert.ok(ros.has(ROS.processing), "In Processing order must show");
     assert.ok(ros.has(ROS.transit), "In Transit order must show");
-    for (const k of ["draft", "fresh", "cancelled", "archived"] as const) assert.ok(!ros.has(ROS[k]), `${k} must be hidden`);
+    assert.ok(ros.has(ROS.fresh), "New order must show (Upcoming section)");
+    for (const k of ["draft", "cancelled", "archived"] as const) assert.ok(!ros.has(ROS[k]), `${k} must be hidden`);
 
     const cxl = await listOrders(new NextRequest(`http://localhost:3001/api/orders?tab=cancelled&search=TESTVIS-`, { headers: auth() }));
     assert.equal(((await cxl.json()).orders || []).length, 0);
@@ -61,7 +62,8 @@ describe("Appointment app shows only orders from In Processing onward; GRN / can
       assert.equal(res.status, 404, k);
     }
     assert.equal(isVisibleInAppointmentApp({ status: "In Progress" }), true);
-    assert.equal(isVisibleInAppointmentApp({ status: "New" }), false);
+    assert.equal(isVisibleInAppointmentApp({ status: "New" }), true);
+    assert.equal(isVisibleInAppointmentApp({ status: "Draft" }), false);
     assert.equal(isVisibleInAppointmentApp({ status: "In Transit", courierStatus: "Cancelled" }), false);
   });
 
