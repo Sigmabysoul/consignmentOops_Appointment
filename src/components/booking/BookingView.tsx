@@ -339,13 +339,13 @@ export function BookingView({
                       {/* Column 6: booking actions */}
                       <td className="ui-td cursor-default text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex flex-col items-end gap-1.5">
-                          {/* CN / docket can be entered as soon as the truck is booked */}
+                          {/* The Master AWB can be entered as soon as the truck is booked */}
                           <button
                             type="button"
                             onClick={() => onOpenOrderDrawer(order)}
                             className="ui-btn-primary"
                           >
-                            <span>Enter CN / docket</span>
+                            <span>Enter Master AWB</span>
                             <ArrowRight className="h-3.5 w-3.5" />
                           </button>
 

@@ -19,13 +19,12 @@ import { ActiveView, AppointmentSubview, CourierPresetItem } from "@/lib/types";
 export function getDeskDateConfig(view: ActiveView | undefined, appt: AppointmentSubview = "no_slip") {
   if (view === "upcoming") {
     return {
-      basis: "order date",
+      basis: "created date",
       overdueLabel: "RO expired",
       showUnplanned: false,
       dateTypes: [
-        { value: "orderDate", label: "Order date" },
-        { value: "roExpiryDate", label: "RO expiry" },
         { value: "createdAt", label: "Created date" },
+        { value: "roExpiryDate", label: "RO expiry" },
       ],
     };
   }
@@ -36,7 +35,6 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
       showUnplanned: true,
       dateTypes: [
         { value: "plannedPickupDate", label: "Planned pickup" },
-        { value: "orderDate", label: "Order date" },
         { value: "createdAt", label: "Created date" },
       ],
     };
@@ -64,13 +62,12 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
     };
   }
   return {
-    basis: "appointment / delivery / order date",
+    basis: "appointment / delivery date",
     overdueLabel: "Past due",
     showUnplanned: false,
     dateTypes: [
       { value: "appointmentDate", label: "Appt date" },
       { value: "deliveryDate", label: "Delivery date" },
-      { value: "orderDate", label: "Order date" },
       { value: "createdAt", label: "Created date" },
     ],
   };
@@ -148,12 +145,11 @@ export function FilterToolbar({
   const sortOptions = [
     { value: "appointmentDate", label: "Appointment Date" },
     { value: "deliveryDate", label: "Delivery Date" },
-    { value: "orderDate", label: "Order Date" },
     { value: "createdAt", label: "Created Date" },
     { value: "roPoNumber", label: "RO / PO Number" },
     { value: "courierPartner", label: "Courier Partner" },
     { value: "warehouseName", label: "Destination / Warehouse" },
-    { value: "trackingId", label: "Tracking ID / AWB" },
+    { value: "trackingId", label: "Master AWB Number" },
     { value: "courierStatus", label: "Shipment Status" },
     { value: "boxCount", label: "Box Count" },
   ];
@@ -181,7 +177,7 @@ export function FilterToolbar({
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Search RO/PO, AWB / tracking, warehouse, SKU, item, invoice… (Ctrl+K)"
+            placeholder="Search RO/PO, Master AWB, warehouse, SKU, item, invoice… (Ctrl+K)"
             value={searchTerm}
             onChange={(e) => onSearchChange(e.target.value)}
             className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-violet-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/20"

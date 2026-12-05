@@ -173,7 +173,7 @@ export function TimelineView({
                     <span className="truncate">{order.warehouseName || order.client?.name || "Destination not set"}</span>
                   </div>
 
-                  {/* Appointment, slot, carrier, CN */}
+                  {/* Appointment, slot, carrier, Master AWB */}
                   <dl className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
                     <div className="min-w-0">
                       <dt className="ui-muted">Appointment</dt>
@@ -190,7 +190,7 @@ export function TimelineView({
                       <dd className="truncate font-medium text-slate-900">{order.courierPartner || "Carrier pending"}</dd>
                     </div>
                     <div className="min-w-0">
-                      <dt className="ui-muted">CN / AWB</dt>
+                      <dt className="ui-muted">Master AWB</dt>
                       <dd className="ui-mono truncate text-slate-700">{order.trackingId || "No AWB"}</dd>
                     </div>
                   </dl>

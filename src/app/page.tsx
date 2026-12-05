@@ -424,7 +424,7 @@ export default function AppointmentDashboard() {
 
   // Synchronize default date filtering field with active view
   // (In booking section all filters based on pickup date; in appointment section on appointment date)
-  // Each desk filters on its own date (plan v3): Upcoming → order date, Ready to Pickup → planned
+  // Each desk filters on its own date (plan v3): Upcoming → created date, Ready to Pickup → planned
   // pickup date, Appointment → actual pickup date (no-slip list) / appointment date (booked list).
   useEffect(() => {
     setDateType(getDeskDateConfig(activeView, apptView).dateTypes[0].value);

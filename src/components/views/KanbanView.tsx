@@ -100,7 +100,7 @@ export function KanbanView({
       id: "booked_ready",
       stage: "booked",
       title: "Booked",
-      hint: "CN / scheduled",
+      hint: "Master AWB / scheduled",
       category: "remaining",
       icon: <CalendarCheck className="h-4 w-4 text-slate-400" />,
       dot: "bg-sky-500",
@@ -305,13 +305,13 @@ export function KanbanView({
                           )}
                         </div>
 
-                        {/* CN and dates */}
+                        {/* Master AWB and dates */}
                         {(order.trackingId || order.appointmentDate || order.pickupDate) && (
                           <dl className="space-y-1 border-t border-slate-100 pt-2 text-[11px]">
                             {order.trackingId && (
                               <div className="flex items-center gap-1.5">
                                 <Hash className="h-3 w-3 shrink-0 text-slate-400" />
-                                <dt className="text-slate-500">CN</dt>
+                                <dt className="text-slate-500">Master AWB</dt>
                                 <dd className="ui-mono truncate font-medium text-slate-900">{order.trackingId}</dd>
                               </div>
                             )}

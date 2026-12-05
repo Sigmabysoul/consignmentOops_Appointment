@@ -1,5 +1,6 @@
 /**
- * Docket ID (entered only in this app) and the docket paper: one file per order, optional for
+ * Docket paper: one file per order, optional for (the Docket ID field was removed; see below)
+ * 
  * Delhivery One shipments (pure, no DB).
  */
 import { describe, it } from "node:test";
@@ -43,20 +44,13 @@ describe("Docket paper", () => {
   });
 });
 
-describe("Docket ID", () => {
-  it("is a ConsignmentOrder column", () => {
-    assert.match(read("prisma/schema.prisma"), /\n\s+docketId\s+String\?/);
+describe("Docket ID is removed (the docket paper upload stays)", () => {
+  it("the order PATCH no longer writes docketId", () => {
+    assert.ok(!read("src/app/api/orders/[id]/route.ts").includes("dataToUpdate.docketId"));
   });
-  it("is saved through the order PATCH with an audit entry", () => {
-    const route = read("src/app/api/orders/[id]/route.ts");
-    assert.ok(route.includes("if (body.docketId !== undefined)"));
-    assert.ok(route.includes('auditEntries.push({ field: "docketId"'));
-    assert.ok(route.includes("DOCKET_ID_TOO_LONG"));
-  });
-  it("is edited in the order drawer, sent only when changed", () => {
+  it("the drawer has no Docket ID field", () => {
     const drawer = read("src/components/drawer/OrderDetailsDrawer.tsx");
-    assert.ok(drawer.includes('if (changed("docketId", docketId)) payload.docketId = docketId.trim();'));
-    assert.ok(drawer.includes("Docket ID"));
+    assert.ok(!drawer.includes("docketId") && !drawer.includes("Docket ID"));
   });
 });
 

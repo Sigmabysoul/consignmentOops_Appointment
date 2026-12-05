@@ -629,7 +629,7 @@ export function BookingDetailModal({
                 }}
                 className="ui-btn-secondary"
               >
-                <span>Enter CN & slot</span>
+                <span>Enter Master AWB & slot</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}

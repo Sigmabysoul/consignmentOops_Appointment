@@ -95,7 +95,7 @@ export function AppointmentView({
     }
   };
 
-  // Save Inline CN (Tracking ID)
+  // Save inline Master AWB Number (trackingId)
   const handleSaveCn = async (orderId: string) => {
     setIsUpdating(true);
     try {
@@ -107,13 +107,13 @@ export function AppointmentView({
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to update CN");
+      if (!res.ok) throw new Error(data.error || "Failed to update Master AWB Number");
 
-      showToast("Consignment Note (CN) updated", "success");
+      showToast("Master AWB Number updated", "success");
       setEditingCnOrderId(null);
       onOrderUpdated();
     } catch (err: any) {
-      showToast(err.message || "Failed to update CN", "error");
+      showToast(err.message || "Failed to update Master AWB Number", "error");
     } finally {
       setIsUpdating(false);
     }
@@ -215,7 +215,7 @@ export function AppointmentView({
             <thead>
               <tr className="select-none">
                 <th className="ui-th whitespace-nowrap">Order</th>
-                <th className="ui-th min-w-[190px] whitespace-nowrap">CN / docket #</th>
+                <th className="ui-th min-w-[190px] whitespace-nowrap">Master AWB Number</th>
                 <th className="ui-th min-w-[190px] whitespace-nowrap">Appointment</th>
                 <th className="ui-th whitespace-nowrap">Destination</th>
                 <th className="ui-th whitespace-nowrap">Status</th>
@@ -306,7 +306,7 @@ export function AppointmentView({
                         </div>
                       </td>
 
-                      {/* Consignment note (CN / docket #) */}
+                      {/* Master AWB Number (trackingId) */}
                       <td className="ui-td">
                         {isEditingCn ? (
                           <div className="space-y-1.5">
@@ -314,13 +314,13 @@ export function AppointmentView({
                               type="text"
                               value={cnVal}
                               onChange={(e) => setCnVal(e.target.value)}
-                              placeholder="Enter CN / docket no."
+                              placeholder="Enter Master AWB Number"
                               className="ui-input ui-mono py-1 text-xs"
                               autoFocus
                             />
                             <div className="flex items-center gap-1">
                               <button type="button" onClick={() => handleSaveCn(order.id)} className="ui-btn-primary ui-btn-sm">
-                                Save CN
+                                Save
                               </button>
                               <button type="button" onClick={() => setEditingCnOrderId(null)} className="ui-btn-ghost ui-btn-sm">
                                 Cancel
@@ -335,15 +335,15 @@ export function AppointmentView({
                                   <span className="ui-mono text-[13px] font-medium text-slate-900">{order.trackingId}</span>
                                   <button
                                     type="button"
-                                    onClick={() => handleCopy(order.trackingId || "", "CN Number")}
-                                    title="Copy Consignment Note (CN)"
+                                    onClick={() => handleCopy(order.trackingId || "", "Master AWB Number")}
+                                    title="Copy Master AWB Number"
                                     className="ui-icon-btn h-6 w-6"
                                   >
                                     {isCopiedCn ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
                                   </button>
                                 </div>
                               ) : (
-                                <span className="text-xs font-medium text-rose-600">CN missing</span>
+                                <span className="text-xs font-medium text-rose-600">Master AWB missing</span>
                               )}
 
                               <button
@@ -360,13 +360,13 @@ export function AppointmentView({
                                     <span>Edit</span>
                                   </>
                                 ) : (
-                                  <span>+ Enter CN</span>
+                                  <span>+ Enter Master AWB</span>
                                 )}
                               </button>
                             </div>
 
                             {/* Custom tracking link (only if manually provided by user) */}
-                            {order.trackingLink && (
+                            {order.trackingLink && /^https?:\/\//i.test(order.trackingLink) && (
                               <a
                                 href={order.trackingLink}
                                 target="_blank"

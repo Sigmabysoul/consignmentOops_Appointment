@@ -163,7 +163,7 @@ export async function GET(req: NextRequest) {
      * - Ready to Pickup ("booking"): the planned pickup date kept by this app (LogisticsPickupPlan)
      * - Appointment, "no slip" list: the actual pickup (dispatch) date
      * - Appointment, "booked" list: the appointment date
-     * - Upcoming: order date
+     * - Upcoming: created date (order date is no longer used)
      */
     const w = quickWindows;
     const quickRange =
@@ -195,7 +195,7 @@ export async function GET(req: NextRequest) {
       if (hasCustomRange && (!dateType || dateType === "pickupDate" || dateType === "plannedPickupDate")) idRanges.push(customRange);
       for (const r of idRanges) whereConditions.AND.push({ id: { in: await getOrderIdsWithPlanInRange(r) } });
       if (quickDate === "unplanned") whereConditions.AND.push({ id: { notIn: await getAllPlannedOrderIds() } });
-      if (hasCustomRange && ["appointmentDate", "deliveryDate", "orderDate", "createdAt"].includes(dateType)) {
+      if (hasCustomRange && ["appointmentDate", "deliveryDate", "createdAt"].includes(dateType)) {
         whereConditions.AND.push({ [dateType]: customRange });
       }
     } else if (tab === "appointment") {
@@ -223,23 +223,23 @@ export async function GET(req: NextRequest) {
         }
       }
     } else if (tab === "upcoming") {
-      if (quickRange) whereConditions.AND.push({ orderDate: quickRange });
+      if (quickRange) whereConditions.AND.push({ createdAt: quickRange });
       else if (quickDate === "overdue") whereConditions.AND.push({ roExpiryDate: { lt: w.todayStart } });
       if (hasCustomRange) {
-        const field = ["orderDate", "createdAt", "roExpiryDate"].includes(dateType) ? dateType : "orderDate";
+        const field = ["createdAt", "roExpiryDate"].includes(dateType) ? dateType : "createdAt";
         whereConditions.AND.push({ [field]: customRange });
       }
     } else {
       // General / Kanban / Timeline views
       if (quickRange) {
         whereConditions.AND.push({
-          OR: [{ appointmentDate: quickRange }, { deliveryDate: quickRange }, { orderDate: quickRange }],
+          OR: [{ appointmentDate: quickRange }, { deliveryDate: quickRange }],
         });
       } else if (quickDate === "overdue") {
         whereConditions.AND.push(...getPastDueConditions(w.todayStart));
       }
       if (hasCustomRange) {
-        const field = ["appointmentDate", "deliveryDate", "orderDate", "createdAt"].includes(dateType) ? dateType : "appointmentDate";
+        const field = ["appointmentDate", "deliveryDate", "createdAt"].includes(dateType) ? dateType : "appointmentDate";
         whereConditions.AND.push({ [field]: customRange });
       }
     }
@@ -264,7 +264,6 @@ export async function GET(req: NextRequest) {
       "createdAt",
       "updatedAt",
       "roPoNumber",
-      "orderDate",
       "appointmentDate",
       "deliveryDate",
       "pickupDate",

@@ -111,7 +111,7 @@ describe("Planned pickup date (app-only)", () => {
 
 describe("Desk dates and URL state", () => {
   it("each desk filters on its own date, never the main app pickupDate", () => {
-    assert.equal(getDeskDateConfig("upcoming").dateTypes[0].value, "orderDate");
+    assert.equal(getDeskDateConfig("upcoming").dateTypes[0].value, "createdAt");
     assert.equal(getDeskDateConfig("booking").dateTypes[0].value, "plannedPickupDate");
     assert.equal(getDeskDateConfig("appointment", "no_slip").dateTypes[0].value, "actualPickupDate");
     assert.equal(getDeskDateConfig("appointment", "booked").dateTypes[0].value, "appointmentDate");
@@ -119,6 +119,9 @@ describe("Desk dates and URL state", () => {
       assert.ok(!getDeskDateConfig(v).dateTypes.some((d) => d.value === "pickupDate"), v);
     }
     assert.equal(getDeskDateConfig("booking").showUnplanned, true);
+    for (const v of ["upcoming", "booking", "appointment", "kanban"] as const) {
+      assert.ok(!getDeskDateConfig(v).dateTypes.some((d) => d.value === "orderDate"), `${v}: order date was removed`);
+    }
   });
   it("URL keeps the Upcoming desk and the appointment list", () => {
     assert.equal(parseUrlViewState("?view=upcoming").view, "upcoming");

@@ -50,7 +50,6 @@ export function DelhiveryShipmentPanel({ order, record, status, onRecordChange, 
   const { showToast } = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [showAwbs, setShowAwbs] = useState(false);
 
   const [apptDate, setApptDate] = useState("");
   const [apptSlot, setApptSlot] = useState<string>(DELHIVERY_SLOT_OPTIONS[1]);
@@ -156,24 +155,10 @@ export function DelhiveryShipmentPanel({ order, record, status, onRecordChange, 
             {record.cancelled && <span className="ui-chip border-rose-200 bg-rose-50 text-rose-700">Cancelled</span>}
           </div>
           <div className="ui-muted">
-            {record.awbs?.length ?? 0} AWB(s) · booked {formatDateTimeDisplay(record.bookedAt)} by {record.manifest?.submittedBy || "—"}
+            {record.awbs?.length ?? 0} box label(s) sent to BoxTrace · booked {formatDateTimeDisplay(record.bookedAt)} by {record.manifest?.submittedBy || "—"}
             {record.env && ` · ${record.env === "production" ? "Production" : "Staging"}`}
           </div>
         </div>
-        {!!record.awbs?.length && (
-          <button type="button" onClick={() => setShowAwbs(!showAwbs)} className="ui-btn-ghost ui-btn-sm">
-            {showAwbs ? "Hide AWBs" : "Show AWBs"}
-          </button>
-        )}
-        {showAwbs && (
-          <div className="flex w-full flex-wrap gap-1.5">
-            {record.awbs!.map((a) => (
-              <span key={a} className="ui-mono rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700">
-                {a}
-              </span>
-            ))}
-          </div>
-        )}
       </div>
 
       {record.cancelled ? (

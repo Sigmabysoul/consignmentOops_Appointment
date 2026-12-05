@@ -318,11 +318,11 @@ export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg,
             <section className="space-y-2">
               <div className="flex items-center gap-2 text-sm text-emerald-800 font-semibold"><CheckCircle2 className="w-4 h-4" /> Booked with {record.deliveryPartner || record.shipment?.carrier?.deliveryPartnerName}</div>
               <div className="ui-card ui-card-body grid sm:grid-cols-2 gap-2 text-slate-600">
-                <div>Waybill: <span className="ui-mono font-semibold text-slate-900">{record.waybill || "pending"}</span></div>
+                <div>Master AWB: <span className="ui-mono font-semibold text-slate-900">{record.waybill || "pending"}</span></div>
                 <div>LR / docket: <span className="ui-mono font-semibold text-slate-900">{record.lrn || "—"}</span></div>
                 <div>Shipment ID: <span className="font-mono">{record.shipment?.shipmentId}</span></div>
                 <div>Pickup: {record.scheduledPickupDate ? formatDateDisplay(record.scheduledPickupDate) : "—"}</div>
-                {record.childWaybills?.length ? <div className="sm:col-span-2">Box waybills: <span className="font-mono">{record.childWaybills.join(", ")}</span></div> : null}
+                {/* Box (child) waybills are not shown here: they go straight to the main app's BoxTrace list. */}
               </div>
               <p className="text-[11px] text-slate-500">Tracking, POD link and delivery appointment are in the order's details drawer.</p>
             </section>

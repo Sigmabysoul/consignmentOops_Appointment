@@ -62,7 +62,7 @@ export function UpcomingView({
               <th className="ui-th whitespace-nowrap">Progress in main app</th>
               <th className="ui-th whitespace-nowrap">Boxes</th>
               <th className="ui-th whitespace-nowrap">Destination</th>
-              <th className="ui-th whitespace-nowrap">Order date · RO expiry</th>
+              <th className="ui-th whitespace-nowrap">Added · RO expiry</th>
               <th className="ui-th whitespace-nowrap text-right">Actions</th>
             </tr>
           </thead>
@@ -129,7 +129,7 @@ export function UpcomingView({
                       </div>
                     </td>
                     <td className="ui-td whitespace-nowrap tabular-nums">
-                      <div className="text-slate-800">{order.orderDate ? formatDateDisplay(order.orderDate) : "—"}</div>
+                      <div className="text-slate-800">{formatDateDisplay(order.createdAt)}</div>
                       {expiry && (
                         <div className={`text-[11px] ${expired ? "font-semibold text-rose-600" : "text-slate-500"}`}>
                           Expires {formatDateDisplay(order.roExpiryDate)}
