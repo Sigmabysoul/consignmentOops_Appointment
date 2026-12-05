@@ -21,7 +21,7 @@ import {
   ExternalLink,
   ChevronLeft,
   ChevronRight,
-  Edit2,
+  Upload,
   ArrowRight,
   Lock,
   Calculator,
@@ -43,7 +43,8 @@ interface BookingViewProps {
   totalOrders: number;
   totalPages: number;
   onPageChange: (newPage: number) => void;
-  onOpenOrderDrawer: (order: AppointmentOrder) => void;
+  /** Opens the order drawer, optionally on the Master AWB field or the Documents tab. */
+  onOpenOrderDrawer: (order: AppointmentOrder, focus?: "masterAwb" | "documents") => void;
   onOrderUpdated: () => void;
   onQuickNoteClick?: (order: AppointmentOrder) => void;
   onSwitchToAppointment?: (order?: AppointmentOrder) => void;
@@ -342,8 +343,9 @@ export function BookingView({
                           {/* The Master AWB can be entered as soon as the truck is booked */}
                           <button
                             type="button"
-                            onClick={() => onOpenOrderDrawer(order)}
+                            onClick={() => onOpenOrderDrawer(order, "masterAwb")}
                             className="ui-btn-primary"
+                            title="Opens the order with the cursor in the Master AWB Number field: type it and press Enter to save"
                           >
                             <span>Enter Master AWB</span>
                             <ArrowRight className="h-3.5 w-3.5" />
@@ -363,11 +365,12 @@ export function BookingView({
                           <div className="flex items-center gap-0.5">
                             <button
                               type="button"
-                              onClick={() => onOpenOrderDrawer(order)}
+                              onClick={() => onOpenOrderDrawer(order, "documents")}
                               className="ui-btn-ghost ui-btn-sm"
+                              title="Open this order's Documents section to upload a file"
                             >
-                              <Edit2 className="h-3 w-3" />
-                              <span>Edit</span>
+                              <Upload className="h-3 w-3" />
+                              <span>Upload document</span>
                             </button>
 
                             {/* Direct link to open in Main Consignment App */}

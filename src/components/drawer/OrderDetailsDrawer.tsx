@@ -35,8 +35,12 @@ import { OrderDocumentsSection } from "@/components/drawer/OrderDocumentsSection
 import { ShiprocketDrawerSection } from "@/components/shiprocket/ShiprocketDrawerSection";
 import { hasPodOnRecord } from "@/lib/pod";
 
+/** Where the drawer opens: the Master AWB field (focused, ready to type) or the Documents tab. */
+export type DrawerFocus = "masterAwb" | "documents";
+
 interface OrderDetailsDrawerProps {
   order: AppointmentOrder | null;
+  initialFocus?: DrawerFocus;
   onClose: () => void;
   courierPresets: CourierPresetItem[];
   onOrderUpdated: () => void;
@@ -47,10 +51,14 @@ export function OrderDetailsDrawer({
   onClose,
   courierPresets,
   onOrderUpdated,
+  initialFocus,
 }: OrderDetailsDrawerProps) {
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState<"edit" | "documents" | "history">("edit");
+  const [activeTab, setActiveTab] = useState<"edit" | "documents" | "history">(
+    initialFocus === "documents" ? "documents" : "edit"
+  );
+  const masterAwbRef = useRef<HTMLInputElement>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [detailedOrder, setDetailedOrder] = useState<AppointmentOrder | null>(order);
   // Delivered needs a POD: "Mark Delivered" opens the POD form (POST /api/orders/[id]/deliver)
@@ -136,6 +144,22 @@ export function OrderDetailsDrawer({
       .catch(() => {})
       .finally(() => setIsLoadingDetails(false));
   }, [order]);
+
+  // "Enter Master AWB": the cursor goes straight into the Master AWB field (once, when the drawer
+  // opens; the background details load never overwrites it). Enter saves: the field is in the form.
+  const focusedOnce = useRef(false);
+  useEffect(() => {
+    if (initialFocus !== "masterAwb" || activeTab !== "edit" || focusedOnce.current) return;
+    const t = setTimeout(() => {
+      const el = masterAwbRef.current;
+      if (!el) return;
+      focusedOnce.current = true;
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      el.focus({ preventScroll: true });
+      el.select();
+    }, 60);
+    return () => clearTimeout(t);
+  }, [initialFocus, activeTab]);
 
   if (!order) return null;
 
@@ -384,8 +408,10 @@ export function OrderDetailsDrawer({
                     <div>
                       <label className="ui-label">Master AWB Number</label>
                       <input
+                        ref={masterAwbRef}
                         type="text"
                         placeholder="e.g. OML12345678"
+                        enterKeyHint="done"
                         value={trackingId}
                         onChange={(e) => setTrackingId(e.target.value)}
                         className="ui-input ui-mono"

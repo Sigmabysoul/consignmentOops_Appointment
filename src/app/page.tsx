@@ -10,7 +10,7 @@ import { UpcomingView } from "@/components/upcoming/UpcomingView";
 import { getDeskDateConfig } from "@/components/toolbar/FilterToolbar";
 import { KanbanView } from "@/components/views/KanbanView";
 import { TimelineView } from "@/components/views/TimelineView";
-import { OrderDetailsDrawer } from "@/components/drawer/OrderDetailsDrawer";
+import { OrderDetailsDrawer, type DrawerFocus } from "@/components/drawer/OrderDetailsDrawer";
 import { FilterToolbar } from "@/components/toolbar/FilterToolbar";
 import { ShippingPresetsModal } from "@/components/presets/ShippingPresetsModal";
 import { useToast } from "@/components/ui/Toast";
@@ -78,6 +78,12 @@ export default function AppointmentDashboard() {
 
   // Selected Order for Drawer
   const [selectedDrawerOrder, setSelectedDrawerOrder] = useState<AppointmentOrder | null>(null);
+  // What the drawer opens on: the Master AWB field (ready to type) or the Documents tab
+  const [drawerFocus, setDrawerFocus] = useState<{ target?: DrawerFocus; nonce: number }>({ nonce: 0 });
+  const openDrawer = useCallback((order: AppointmentOrder, target?: DrawerFocus) => {
+    setDrawerFocus((f) => ({ target, nonce: f.nonce + 1 }));
+    setSelectedDrawerOrder(order);
+  }, []);
 
   // ── Shareable URL state (?view=&channel=&date=&order=) ──
   // Read once on mount so a reload keeps the desk, platform, date filter and open drawer, and
@@ -611,7 +617,7 @@ export default function AppointmentDashboard() {
               totalOrders={totalOrders}
               totalPages={totalPages}
               onPageChange={setPage}
-              onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
+              onOpenOrderDrawer={(order, focus) => openDrawer(order, focus)}
               onOrderUpdated={handleRefresh}
               onOpenPresets={() => setIsPresetsModalOpen(true)}
               onQuickNoteClick={(order) =>
@@ -703,6 +709,8 @@ export default function AppointmentDashboard() {
       {/* ── Order Details Slide-Out Drawer ── */}
       {selectedDrawerOrder && (
         <OrderDetailsDrawer
+          key={`${selectedDrawerOrder.id}:${drawerFocus.nonce}`}
+          initialFocus={drawerFocus.target}
           order={selectedDrawerOrder}
           onClose={() => setSelectedDrawerOrder(null)}
           courierPresets={courierPresets}
