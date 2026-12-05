@@ -358,8 +358,15 @@ export function isPastDueOrder(o: OrderStageFields, todayStartIst: Date): boolea
 
 /* ───────────────────────── Kanban stages (one partition, server counts + client columns) ───────────────────────── */
 
-export const KANBAN_STAGES = ["remaining", "booked", "in_transit", "delivered", "grn_issue"] as const;
+/**
+ * Every visible order is in exactly one stage. "upcoming" (New / In Processing, not fully packed
+ * and not booked yet) is not a board column: "Remaining · To book" holds only fully packed orders,
+ * the ones logistics can actually book.
+ */
+export const KANBAN_STAGES = ["upcoming", "remaining", "booked", "in_transit", "delivered", "grn_issue"] as const;
 export type KanbanStage = (typeof KANBAN_STAGES)[number];
+/** The stages shown as Kanban columns (and fetched / counted by the Kanban list API). */
+export const KANBAN_BOARD_STAGES = ["remaining", "booked", "in_transit", "delivered", "grn_issue"] as const satisfies readonly KanbanStage[];
 const BOOKED_COURIER_MILESTONES = ["Tracking Assigned", "Appointment Scheduled"];
 
 function isBookedOrder(o: OrderStageFields): boolean {
@@ -370,13 +377,13 @@ function isBookedOrder(o: OrderStageFields): boolean {
   );
 }
 
-/** GRN Issue → Delivered → In Transit (same marker as the Appointment desk) → Booked → Remaining. */
+/** GRN Issue → Delivered → In Transit (same marker as the Appointment desk) → Booked → Remaining (packed) / Upcoming. */
 export function getKanbanStage(o: OrderStageFields): KanbanStage {
   if (isGrnIssueOrder(o)) return "grn_issue";
   if (isDeliveredOrder(o)) return "delivered";
   if (hasInTransitMarker(o)) return "in_transit";
   if (isBookedOrder(o)) return "booked";
-  return "remaining";
+  return isFullyPacked(o) ? "remaining" : "upcoming";
 }
 
 const GRN_ISSUE_CONDITION: Prisma.ConsignmentOrderWhereInput = {
@@ -426,13 +433,14 @@ const NOT_BOOKED: Prisma.ConsignmentOrderWhereInput = {
   ],
 };
 
-/** Prisma twin of getKanbanStage: the five conditions partition every visible order. */
+/** Prisma twin of getKanbanStage: the six conditions partition every visible order. */
 export const KANBAN_STAGE_CONDITIONS: Record<KanbanStage, Prisma.ConsignmentOrderWhereInput> = {
   grn_issue: GRN_ISSUE_CONDITION,
   delivered: { AND: [NOT_GRN_ISSUE, DELIVERED_CONDITION] },
   in_transit: { AND: [NOT_GRN_ISSUE, NOT_DELIVERED, IN_TRANSIT_MARKER_CONDITION] },
   booked: { AND: [NOT_GRN_ISSUE, NOT_DELIVERED, NOT_IN_TRANSIT_MARKER, BOOKED_CONDITION] },
-  remaining: { AND: [NOT_GRN_ISSUE, NOT_DELIVERED, NOT_IN_TRANSIT_MARKER, NOT_BOOKED] },
+  remaining: { AND: [NOT_GRN_ISSUE, NOT_DELIVERED, NOT_IN_TRANSIT_MARKER, NOT_BOOKED, FULLY_PACKED_CONDITION] },
+  upcoming: { AND: [NOT_GRN_ISSUE, NOT_DELIVERED, NOT_IN_TRANSIT_MARKER, NOT_BOOKED, ...NOT_FULLY_PACKED_CONDITIONS] },
 };
 
 /* ───────────────────────── Metric cards: one definition for the count and the list ───────────────────────── */

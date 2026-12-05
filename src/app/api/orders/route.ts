@@ -21,7 +21,7 @@ import {
   isFullyPacked,
   APPOINTMENT_APP_VISIBILITY,
   DELIVERED_STATUSES,
-  KANBAN_STAGES,
+  KANBAN_BOARD_STAGES,
   KANBAN_STAGE_CONDITIONS,
   getMetricConditions,
   getPastDueConditions,
@@ -354,7 +354,7 @@ export async function GET(req: NextRequest) {
       // Kanban: one count + one capped query per column, using the same stage partition the board
       // renders (getKanbanStage), so counts are exact and no column is starved by a page cap.
       const perStage = await Promise.all(
-        KANBAN_STAGES.map(async (stage) => {
+        KANBAN_BOARD_STAGES.map(async (stage) => {
           const where = { AND: [whereConditions, KANBAN_STAGE_CONDITIONS[stage]] };
           const [count, rows] = await Promise.all([
             db.consignmentOrder.count({ where }),

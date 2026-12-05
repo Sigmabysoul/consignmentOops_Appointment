@@ -313,10 +313,21 @@ describe("Booking and Appointment desks are disjoint; Kanban uses the same parti
     }
   });
 
+  it("Kanban 'Remaining · To book' holds only fully packed orders; New / In Processing are upcoming", () => {
+    const base = { courierStatus: null, pickupDone: false, trackingId: null, appointmentDate: null } as any;
+    assert.equal(getKanbanStage({ ...base, status: "New" }), "upcoming");
+    assert.equal(getKanbanStage({ ...base, status: "In Processing" }), "upcoming");
+    assert.equal(getKanbanStage({ ...base, status: "Packed" }), "remaining");
+    assert.equal(getKanbanStage({ ...base, status: "In Processing", boxesPacked: true }), "remaining");
+    assert.equal(getKanbanStage({ ...base, status: "In Processing", customData: { fulfilmentStatus: "Packed" } }), "remaining");
+    const list = fs.readFileSync("src/app/api/orders/route.ts", "utf8");
+    assert.ok(list.includes("KANBAN_BOARD_STAGES.map"), "the board fetches only its columns, never upcoming");
+  });
+
   it("a deliveryDate alone is never Delivered", () => {
     const o = { status: "In Progress", courierStatus: "Pending", pickupDone: false, deliveryDate: "2026-11-17" } as any;
     assert.equal(isDeliveredOrder(o), false);
-    assert.equal(getKanbanStage(o), "remaining");
+    assert.equal(getKanbanStage(o), "upcoming", "not packed and not booked: not on the To book column");
     const list = fs.readFileSync("src/app/api/orders/route.ts", "utf8");
     const kanban = fs.readFileSync("src/components/views/KanbanView.tsx", "utf8");
     assert.ok(!/!!order\.deliveryDate/.test(list));

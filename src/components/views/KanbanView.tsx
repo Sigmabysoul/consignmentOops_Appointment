@@ -160,7 +160,7 @@ export function KanbanView({
       label: "Remaining",
       value: remainingCount,
       unit: "at warehouse",
-      note: "Pending / booked",
+      note: "Packed / booked",
       icon: <Clock className="h-4 w-4 text-amber-600" />,
       iconBg: "bg-amber-50",
     },
