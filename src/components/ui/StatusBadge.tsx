@@ -12,7 +12,12 @@ export function StatusBadge({ status, size = "md" }: StatusBadgeProps) {
   let dotClass = "bg-slate-400";
   let label = status || "Pending";
 
-  if (s.includes("delivered") || s === "completed") {
+  if (s === "pod pending") {
+    // Marked delivered, POD not uploaded yet: not Delivered until the POD is in
+    badgeClass = "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800";
+    dotClass = "bg-amber-500";
+    label = "POD Pending";
+  } else if (s.includes("delivered") || s === "completed") {
     badgeClass = "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800";
     dotClass = "bg-emerald-500";
     label = "Delivered";

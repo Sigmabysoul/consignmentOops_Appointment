@@ -33,7 +33,7 @@ Appointment has two sub-lists:
 ## Ready to Pickup behaviour
 - Columns: platform, RO/PO, boxes / weight, packed at, **planned pickup date** (inline edit), courier, reschedule count.
 - Flags: no planned date yet (needs booking); planned date passed and still not picked up (**missed pickup**, reschedule it).
-- Quick dates and Past Due use the planned pickup date.
+- Quick dates (in this order): All dates · Not booked yet · Missed pickup · Today · Tomorrow, all by the planned pickup date. No "This week" on any desk.
 
 ## Appointment behaviour
 - Quick dates and filters use the actual pickup date in the "no slip" list and the appointment date in the "booked" list.

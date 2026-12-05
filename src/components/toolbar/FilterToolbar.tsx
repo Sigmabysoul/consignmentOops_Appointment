@@ -16,12 +16,21 @@ import {
 import { ActiveView, AppointmentSubview, CourierPresetItem } from "@/lib/types";
 
 /** Which date each desk's quick dates and range work on (plan v3; the main app's pickupDate is not used). */
+const standardPills = (overdueLabel: string) => [
+  { id: "all", label: "All dates" },
+  { id: "yesterday", label: "Yesterday" },
+  { id: "today", label: "Today" },
+  { id: "tomorrow", label: "Tomorrow" },
+  { id: "overdue", label: overdueLabel },
+];
+
 export function getDeskDateConfig(view: ActiveView | undefined, appt: AppointmentSubview = "no_slip") {
   if (view === "upcoming") {
     return {
       basis: "created date",
       overdueLabel: "RO expired",
       showUnplanned: false,
+      pills: standardPills("RO expired"),
       dateTypes: [
         { value: "createdAt", label: "Created date" },
         { value: "roExpiryDate", label: "RO expiry" },
@@ -33,6 +42,14 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
       basis: "planned pickup date",
       overdueLabel: "Missed pickup",
       showUnplanned: true,
+      // The booking day logistics set (planned pickup date) drives every pill here
+      pills: [
+        { id: "all", label: "All dates" },
+        { id: "unplanned", label: "Not booked yet" },
+        { id: "overdue", label: "Missed pickup" },
+        { id: "today", label: "Today" },
+        { id: "tomorrow", label: "Tomorrow" },
+      ],
       dateTypes: [
         { value: "plannedPickupDate", label: "Planned pickup" },
         { value: "createdAt", label: "Created date" },
@@ -44,9 +61,23 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
       basis: "actual pickup date",
       overdueLabel: "Picked up before today",
       showUnplanned: false,
+      pills: standardPills("Picked up before today"),
       dateTypes: [
         { value: "actualPickupDate", label: "Picked up on" },
         { value: "appointmentDate", label: "Appt date" },
+      ],
+    };
+  }
+  if (view === "appointment" && appt === "pod_pending") {
+    return {
+      basis: "delivery date",
+      overdueLabel: "Delivered before today",
+      showUnplanned: false,
+      pills: standardPills("Delivered before today"),
+      dateTypes: [
+        { value: "deliveryDate", label: "Delivered on" },
+        { value: "appointmentDate", label: "Appt date" },
+        { value: "actualPickupDate", label: "Picked up on" },
       ],
     };
   }
@@ -55,6 +86,7 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
       basis: "appointment date",
       overdueLabel: "Past due",
       showUnplanned: false,
+      pills: standardPills("Past due"),
       dateTypes: [
         { value: "appointmentDate", label: "Appt date" },
         { value: "actualPickupDate", label: "Picked up on" },
@@ -65,6 +97,7 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
     basis: "appointment / delivery date",
     overdueLabel: "Past due",
     showUnplanned: false,
+    pills: standardPills("Past due"),
     dateTypes: [
       { value: "appointmentDate", label: "Appt date" },
       { value: "deliveryDate", label: "Delivery date" },
@@ -170,7 +203,6 @@ export function FilterToolbar({
 
   return (
     <div className="ui-card">
-      <div className="h-1 rounded-t-xl bg-gradient-to-r from-violet-500 via-indigo-500 to-sky-500" />
       {/* Row 1: search + filters */}
       <div className="flex flex-wrap items-center gap-2 p-3">
         <div className="relative min-w-[240px] flex-1">
@@ -245,15 +277,7 @@ export function FilterToolbar({
       {/* Row 2: quick dates · sort · date range */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2">
         <div className="ui-segment overflow-x-auto scrollbar-none" role="group" aria-label="Quick dates">
-          {[
-            { id: "all", label: "All dates" },
-            { id: "yesterday", label: "Yesterday" },
-            { id: "today", label: "Today" },
-            { id: "tomorrow", label: "Tomorrow" },
-            { id: "this_week", label: "This week" },
-            ...(deskDates.showUnplanned ? [{ id: "unplanned", label: "Not booked" }] : []),
-            { id: "overdue", label: deskDates.overdueLabel },
-          ].map((pill) => {
+          {deskDates.pills.map((pill) => {
             const active = quickDate === pill.id;
             return (
               <button

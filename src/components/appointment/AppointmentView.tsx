@@ -30,7 +30,10 @@ import {
   FileWarning,
   FileCheck2,
   PackageCheck,
+  FileClock,
+  Upload,
 } from "lucide-react";
+import { isPodPendingOrder } from "@/lib/order-filters";
 
 interface AppointmentViewProps {
   orders: AppointmentOrder[];
@@ -51,6 +54,7 @@ interface AppointmentViewProps {
   onSubviewChange?: (v: AppointmentSubview) => void;
   noSlipCount?: number;
   bookedCount?: number;
+  podPendingCount?: number;
 }
 
 export function AppointmentView({
@@ -71,6 +75,7 @@ export function AppointmentView({
   onSubviewChange,
   noSlipCount,
   bookedCount,
+  podPendingCount,
 }: AppointmentViewProps) {
   const { showToast } = useToast();
 
@@ -145,7 +150,7 @@ export function AppointmentView({
     }
   };
 
-  // Manual Status Action: Mark Delivered — opens the POD form (POD is mandatory)
+  // Manual Status Action: Mark Delivered (POD now or later: without it the order is "POD Pending")
   const [deliverOrder, setDeliverOrder] = useState<AppointmentOrder | null>(null);
   const handleMarkDelivered = (order: AppointmentOrder) => setDeliverOrder(order);
 
@@ -154,6 +159,7 @@ export function AppointmentView({
       {([
         { key: "no_slip", label: "Picked up · no appointment slip", count: noSlipCount, icon: FileWarning, tone: "rose" },
         { key: "booked", label: "Appointment booked", count: bookedCount, icon: FileCheck2, tone: "emerald" },
+        { key: "pod_pending", label: "Delivered · POD pending", count: podPendingCount, icon: FileClock, tone: "amber" },
       ] as const).map(({ key, label, count, icon: Icon, tone }) => {
         const active = subview === key;
         return (
@@ -167,6 +173,8 @@ export function AppointmentView({
               active
                 ? tone === "rose"
                   ? "border-rose-300 bg-rose-50 text-rose-800 shadow-sm"
+                  : tone === "amber"
+                  ? "border-amber-300 bg-amber-50 text-amber-900 shadow-sm"
                   : "border-emerald-300 bg-emerald-50 text-emerald-800 shadow-sm"
                 : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
@@ -176,7 +184,9 @@ export function AppointmentView({
             {typeof count === "number" && (
               <span
                 className={`rounded-full px-1.5 text-[10px] font-bold tabular-nums ${
-                  key === "no_slip" && count > 0 ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-700"
+                  (key === "no_slip" || key === "pod_pending") && count > 0
+                    ? key === "no_slip" ? "bg-rose-600 text-white" : "bg-amber-500 text-white"
+                    : "bg-slate-100 text-slate-700"
                 }`}
               >
                 {count}
@@ -230,11 +240,17 @@ export function AppointmentView({
                     <div className="ui-empty">
                       <Calendar className="h-8 w-8 text-slate-300" />
                       <p className="font-medium text-slate-700">
-                        {subview === "no_slip" ? "Every picked-up order has an appointment slip" : "No booked appointments"}
+                        {subview === "no_slip"
+                          ? "Every picked-up order has an appointment slip"
+                          : subview === "pod_pending"
+                          ? "No POD is pending"
+                          : "No booked appointments"}
                       </p>
                       <p className="ui-muted">
                         {subview === "no_slip"
                           ? "Orders land here the moment they are picked up (In Transit) until an appointment slip is uploaded."
+                          : subview === "pod_pending"
+                          ? "Orders marked delivered without a POD wait here. Uploading the POD marks them Delivered."
                           : "Orders move here once their appointment slip is uploaded."}
                       </p>
                     </div>
@@ -519,17 +535,27 @@ export function AppointmentView({
                       {/* Actions */}
                       <td className="ui-td text-right">
                         <div className="flex flex-col items-end gap-1.5">
-                          {!isDelivered && (
+                          {!isDelivered && isPodPendingOrder(order) ? (
                             <button
                               type="button"
                               onClick={() => handleMarkDelivered(order)}
-                              title="Change status manually to Delivered"
+                              title="Upload the POD: the order then becomes Delivered"
+                              className="ui-btn-success"
+                            >
+                              <Upload className="h-3.5 w-3.5" />
+                              <span>Upload POD</span>
+                            </button>
+                          ) : !isDelivered ? (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkDelivered(order)}
+                              title="Mark delivered (attach the POD now, or later: it shows as POD Pending until then)"
                               className="ui-btn-success"
                             >
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               <span>Mark delivered</span>
                             </button>
-                          )}
+                          ) : null}
 
                           <div className="flex items-center gap-0.5">
                             <button

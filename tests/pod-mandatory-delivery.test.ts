@@ -62,8 +62,7 @@ describe("Mark Delivered requires a POD", () => {
     assert.equal(ord.status, "In Transit");
   });
 
-  it("3. deliver without file / with a disallowed file type is refused", async () => {
-    assert.equal((await deliverRoute(deliverReq(), ctx())).status, 400);
+  it("3. deliver with a disallowed file type is refused (no file at all = POD Pending, see pod-pending-delivery.test.ts)", async () => {
     const html = new File(["<script>alert(1)</script>"], "pod.html", { type: "text/html" });
     assert.equal((await deliverRoute(deliverReq(html), ctx())).status, 415);
   });

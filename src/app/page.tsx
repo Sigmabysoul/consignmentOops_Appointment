@@ -50,6 +50,12 @@ export default function AppointmentDashboard() {
   const [totalOrders, setTotalOrders] = useState<number>(0);
   const [totalPages, setTotalPages] = useState<number>(1);
   const [searchTerm, setSearchTerm] = useState<string>("");
+  // The list query follows the search box 300 ms after typing stops (not on every key press)
+  const [debouncedSearch, setDebouncedSearch] = useState<string>("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchTerm), searchTerm ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
   const [selectedChannel, setSelectedChannel] = useState<string>("ALL");
   const [selectedCourier, setSelectedCourier] = useState<string>("ALL");
   const [selectedWarehouse, setSelectedWarehouse] = useState<string>("ALL");
@@ -225,15 +231,32 @@ export default function AppointmentDashboard() {
   }, [currentUser]);
 
   // 3. Fetch Dashboard Stats (Includes channel counts & warehouses)
-  const fetchStats = useCallback(() => {
-    fetch(`/api/dashboard/stats?tab=${activeView}`)
+  // Speed: one stats request at a time; a newer call is skipped while one is still running
+  const statsInFlight = useRef(false);
+  const statsQueued = useRef(false);
+  const statsViewRef = useRef(activeView);
+  statsViewRef.current = activeView;
+  const fetchStats = useCallback(function run() {
+    if (statsInFlight.current) {
+      statsQueued.current = true; // run once more when the current one finishes
+      return;
+    }
+    statsInFlight.current = true;
+    fetch(`/api/dashboard/stats?tab=${statsViewRef.current}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.stats) {
           setStats(data.stats);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        statsInFlight.current = false;
+        if (statsQueued.current) {
+          statsQueued.current = false;
+          run();
+        }
+      });
   }, [activeView]);
 
   // Derive channel counts and total count matching current active tab
@@ -266,8 +289,15 @@ export default function AppointmentDashboard() {
   }, [stats, activeView, totalOrders]);
 
   // 4. Fetch Paginated Orders
+  // Speed: a new filter/page request cancels the previous one (no stale results, no pile-up);
+  // a background refresh is skipped while any request is still running.
+  const ordersAbort = useRef<AbortController | null>(null);
   const fetchOrders = useCallback((isBackground = false) => {
     if (!currentUser) return;
+    if (isBackground && ordersAbort.current) return;
+    ordersAbort.current?.abort();
+    const controller = new AbortController();
+    ordersAbort.current = controller;
     if (!isBackground) {
       setIsLoadingOrders(true);
     }
@@ -278,7 +308,7 @@ export default function AppointmentDashboard() {
     const params = new URLSearchParams({
       page: String(activeView === "kanban" ? 1 : page),
       pageSize: String(effectivePageSize),
-      search: searchTerm,
+      search: debouncedSearch,
       tab: activeView,
       appt: apptView,
       channel: selectedChannel,
@@ -294,7 +324,7 @@ export default function AppointmentDashboard() {
       sortDir,
     });
 
-    fetch(`/api/orders?${params.toString()}`)
+    fetch(`/api/orders?${params.toString()}`, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error("Failed to load orders");
         return res.json();
@@ -308,12 +338,15 @@ export default function AppointmentDashboard() {
         }
       })
       .catch((err) => {
+        if (err?.name === "AbortError") return; // replaced by a newer request
         console.error("Order fetch error:", err);
         if (!isBackground) {
           showToast(err.message || "Failed to load orders", "error");
         }
       })
       .finally(() => {
+        if (ordersAbort.current !== controller) return; // a newer request owns the loading state
+        ordersAbort.current = null;
         setIsLoadingOrders(false);
         setIsRefreshing(false);
       });
@@ -323,7 +356,7 @@ export default function AppointmentDashboard() {
     apptView,
     page,
     pageSize,
-    searchTerm,
+    debouncedSearch,
     selectedChannel,
     selectedCourier,
     selectedWarehouse,
@@ -392,13 +425,16 @@ export default function AppointmentDashboard() {
     };
     window.addEventListener("storage", onStorage);
 
-    // 4. Fast background sync (every 4s when tab active) to catch orders from consignment ops
+    // 4. Background sync while the tab is visible: orders every 10s, counts every 30s. (Every 4s
+    // with ~20 count queries each time kept the database busy and slowed every list load.)
+    let tick = 0;
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
+        tick += 1;
         fetchOrders(true);
-        fetchStats();
+        if (tick % 3 === 0) fetchStats();
       }
-    }, 4000);
+    }, 10000);
 
     return () => {
       window.removeEventListener("focus", onWindowFocus);
@@ -427,9 +463,10 @@ export default function AppointmentDashboard() {
   // Each desk filters on its own date (plan v3): Upcoming → created date, Ready to Pickup → planned
   // pickup date, Appointment → actual pickup date (no-slip list) / appointment date (booked list).
   useEffect(() => {
-    setDateType(getDeskDateConfig(activeView, apptView).dateTypes[0].value);
-    // "Not booked" only exists on Ready to Pickup
-    if (activeView !== "booking") setQuickDate((q) => (q === "unplanned" ? "all" : q));
+    const cfg = getDeskDateConfig(activeView, apptView);
+    setDateType(cfg.dateTypes[0].value);
+    // A quick date this desk does not offer (e.g. "Not booked yet" off Ready to Pickup) resets to All dates
+    setQuickDate((q) => (cfg.pills.some((p) => p.id === q) ? q : "all"));
   }, [activeView, apptView]);
 
   const handleResetFilters = () => {
@@ -620,6 +657,7 @@ export default function AppointmentDashboard() {
               }}
               noSlipCount={stats?.appointmentNoSlipCount}
               bookedCount={stats?.appointmentBookedCount}
+              podPendingCount={stats?.appointmentPodPendingCount}
             />
           </div>
         )}

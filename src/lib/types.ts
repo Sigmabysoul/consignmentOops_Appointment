@@ -151,6 +151,7 @@ export interface DashboardStats {
   upcomingChannelCounts?: Record<string, number>;
   appointmentNoSlipCount?: number;
   appointmentBookedCount?: number;
+  appointmentPodPendingCount?: number;
   bookingCount?: number;
   bookingChannelCounts?: Record<string, number>;
   appointmentCount?: number;
@@ -163,5 +164,5 @@ export interface DashboardStats {
 /** "booking" is the Ready to Pickup desk (id kept so existing links still work). */
 export type ActiveView = "upcoming" | "booking" | "appointment" | "kanban" | "timeline";
 export type QuickDatePreset = "all" | "yesterday" | "today" | "tomorrow" | "this_week" | "overdue" | "unplanned";
-export type AppointmentSubview = "no_slip" | "booked";
+export type AppointmentSubview = "no_slip" | "booked" | "pod_pending";
 

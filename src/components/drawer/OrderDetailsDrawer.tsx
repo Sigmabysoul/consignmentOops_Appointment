@@ -27,7 +27,7 @@ import { useToast } from "@/components/ui/Toast";
 import { BoxDimensionCopyHelper } from "@/components/booking/BoxDimensionCopyHelper";
 import { extractBoxDimensionGroups, formatCbm, summarizeCartons } from "@/lib/dimension-helper";
 import { isAmazonChannel, isFlipkartFbfOrFksb, getAllowedCouriersForChannel, getSelectableCouriersForChannel, courierOptionLabel, isSameCourier } from "@/lib/courier-defaults";
-import { APP2_COURIER_MILESTONES, isDeliveredOrder, isOnAppointmentDesk } from "@/lib/order-filters";
+import { APP2_COURIER_MILESTONES, isDeliveredOrder, isOnAppointmentDesk, isPodPendingOrder } from "@/lib/order-filters";
 
 import { DelhiveryDrawerSection } from "@/components/delhivery/DelhiveryDrawerSection";
 import { MarkDeliveredModal } from "@/components/delivery/MarkDeliveredModal";
@@ -496,10 +496,10 @@ export function OrderDetailsDrawer({
                             type="button"
                             onClick={() => setPodFormOpen(true)}
                             className="ui-btn-success h-[34px] shrink-0"
-                            title="Mark Delivered — upload the POD (proof of delivery)"
+                            title={isPodPendingOrder(current) ? "Upload the POD: the order then becomes Delivered" : "Mark Delivered (POD now, or later: POD Pending until then)"}
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
-                            <span>Mark Delivered</span>
+                            <span>{isPodPendingOrder(current) ? "Upload POD" : "Mark Delivered"}</span>
                           </button>
                         )}
                       </div>

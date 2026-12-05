@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Tag, ClipboardCheck, Upload, ExternalLink, AlertCircle, CheckCircle2, Loader2, CalendarClock, ShieldCheck, ScrollText } from "lucide-react";
 import type { AppointmentOrder } from "@/lib/types";
 import { DOCUMENT_SLOTS, DocumentSlot, DocumentSlotConfig, OrderDocumentView, isSlotOptionalFor } from "@/lib/order-documents";
-import { isOnAppointmentDesk } from "@/lib/order-filters";
+import { isOnAppointmentDesk, isPodPendingOrder } from "@/lib/order-filters";
 import { formatDateTimeDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
 import { formatEwayBillNumber, uploadOrderDocument } from "@/components/drawer/order-documents-client";
@@ -213,7 +213,7 @@ export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }
                     ) : latest ? null : canMarkDelivered ? (
                       <button type="button" onClick={onMarkDelivered} className="ui-btn-success">
                         <ClipboardCheck className="h-3.5 w-3.5" />
-                        <span>Mark Delivered & upload POD</span>
+                        <span>{isPodPendingOrder(order as any) ? "Upload POD (POD pending)" : "Mark Delivered & upload POD"}</span>
                       </button>
                     ) : (
                       <span className="ui-muted">The POD is added when the order is marked Delivered (once it is in transit).</span>

@@ -394,7 +394,7 @@ export function BookingView({
 
         {/* ── Pagination footer ── */}
         {totalOrders > 0 && (
-          <div className="flex items-center justify-between gap-3 border-t border-slate-100 px-4 py-2.5">
+          <div className="flex items-center justify-between gap-3 border-t border-slate-300 bg-slate-50/60 px-4 py-2.5">
             <div className="ui-muted tabular-nums">
               Page <span className="font-semibold text-slate-900">{page}</span> of{" "}
               <span className="font-semibold text-slate-900">{totalPages}</span> · {totalOrders} orders total

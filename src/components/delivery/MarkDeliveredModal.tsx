@@ -6,17 +6,20 @@ import { DateInput } from "@/components/ui/DateInput";
 import { useToast } from "@/components/ui/Toast";
 import { formatDateInputValue } from "@/lib/date-utils";
 import { MAX_POD_BYTES, POD_ACCEPTED_EXTENSIONS, isAcceptedPodFile } from "@/lib/pod";
+import { isPodPendingOrder } from "@/lib/order-filters";
 
 interface MarkDeliveredModalProps {
-  order: { id: string; roPoNumber: string; channel?: string | null; deliveryDate?: string | Date | null } | null;
+  order: { id: string; roPoNumber: string; channel?: string | null; status?: string | null; deliveryDate?: string | Date | null } | null;
   initialDeliveryDate?: string | null;
   onClose: () => void;
   onDelivered: (order: any) => void;
 }
 
 /**
- * Mark Delivered — the POD (proof of delivery) is mandatory. The file goes to the shared database
- * so the main consignment app can show it on its GRN Issue tab.
+ * Mark Delivered. The POD (proof of delivery) can follow later: without it the order becomes
+ * "POD Pending" and is Delivered only once the POD is uploaded (this same dialog, opened on a
+ * POD Pending order, is the "Upload POD" step). The file goes to the shared database so the main
+ * consignment app can show it on its GRN tab.
  */
 export function MarkDeliveredModal({ order, initialDeliveryDate, onClose, onDelivered }: MarkDeliveredModalProps) {
   const { showToast } = useToast();
@@ -31,6 +34,7 @@ export function MarkDeliveredModal({ order, initialDeliveryDate, onClose, onDeli
   const [error, setError] = useState<string | null>(null);
 
   if (!order) return null;
+  const isPodPending = isPodPendingOrder(order);
 
   const pick = (f?: File | null) => {
     if (!f) return;
@@ -47,21 +51,27 @@ export function MarkDeliveredModal({ order, initialDeliveryDate, onClose, onDeli
   };
 
   const submit = async () => {
-    if (!file) {
-      setError("Attach the POD to continue.");
+    if (!file && isPodPending) {
+      setError("Attach the POD to complete the delivery.");
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
       const fd = new FormData();
-      fd.append("file", file);
-      if (deliveryDate) fd.append("deliveryDate", deliveryDate);
+      if (file) fd.append("file", file);
+      // A POD Pending order keeps the delivery date entered when it was marked
+      if (deliveryDate && !isPodPending) fd.append("deliveryDate", deliveryDate);
       if (remarks.trim()) fd.append("remarks", remarks.trim());
       const res = await fetch(`/api/orders/${order.id}/deliver`, { method: "POST", body: fd });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to mark delivered");
-      showToast(`Consignment ${order.roPoNumber} marked as Delivered ✓`, "success");
+      showToast(
+        file
+          ? `Consignment ${order.roPoNumber} marked as Delivered ✓`
+          : `${order.roPoNumber} marked delivered: POD pending. Upload the POD to complete it.`,
+        file ? "success" : "info"
+      );
       onDelivered(data.order);
     } catch (err: any) {
       setError(err.message || "Failed to mark delivered");
@@ -80,7 +90,7 @@ export function MarkDeliveredModal({ order, initialDeliveryDate, onClose, onDeli
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-slate-900">Mark Delivered</h3>
+              <h3 className="text-sm font-semibold text-slate-900">{isPodPending ? "Upload POD" : "Mark Delivered"}</h3>
               <p className="ui-muted truncate">
                 <span className="ui-mono font-medium text-slate-700">{order.roPoNumber}</span>
                 {order.channel ? ` · ${order.channel}` : ""}
@@ -95,7 +105,8 @@ export function MarkDeliveredModal({ order, initialDeliveryDate, onClose, onDeli
         <div className="space-y-4 overflow-y-auto px-5 py-4">
           <div>
             <label className="ui-label">
-              Proof of delivery (POD) <span className="text-rose-600">*</span>
+              Proof of delivery (POD){" "}
+              {isPodPending ? <span className="text-rose-600">*</span> : <span className="font-normal text-slate-400">(can follow later)</span>}
             </label>
             <div
               role="button"
@@ -151,14 +162,18 @@ export function MarkDeliveredModal({ order, initialDeliveryDate, onClose, onDeli
               </div>
             </div>
             <p className="ui-muted mt-1.5">
-              The platform manager uses this POD to check for damage or short-box remarks if the GRN shows a problem.
+              {isPodPending
+                ? "Uploading the POD marks the order Delivered."
+                : "No POD yet? Mark it delivered now: the order shows as POD Pending and becomes Delivered once the POD is uploaded."}
             </p>
           </div>
 
-          <div>
-            <label className="ui-label">Delivery date</label>
-            <DateInput value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className="ui-input" />
-          </div>
+          {!isPodPending && (
+            <div>
+              <label className="ui-label">Delivery date</label>
+              <DateInput value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} className="ui-input" />
+            </div>
+          )}
 
           <div>
             <label className="ui-label">Remarks (optional)</label>
@@ -178,9 +193,14 @@ export function MarkDeliveredModal({ order, initialDeliveryDate, onClose, onDeli
           <button type="button" onClick={onClose} disabled={submitting} className="ui-btn-ghost px-4 py-2">
             Cancel
           </button>
-          <button type="button" onClick={submit} disabled={submitting || !file} className="ui-btn-success px-4 py-2">
+          <button
+            type="button"
+            onClick={submit}
+            disabled={submitting || (isPodPending && !file)}
+            className={file ? "ui-btn-success px-4 py-2" : "ui-btn-secondary px-4 py-2"}
+          >
             <CheckCircle2 className="h-3.5 w-3.5" />
-            {submitting ? "Saving…" : "Mark Delivered"}
+            {submitting ? "Saving…" : isPodPending ? "Upload POD · mark Delivered" : file ? "Mark Delivered" : "Mark delivered · POD pending"}
           </button>
         </div>
       </div>

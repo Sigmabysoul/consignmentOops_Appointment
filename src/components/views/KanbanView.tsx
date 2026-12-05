@@ -8,7 +8,7 @@ import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { formatDateDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
 import { MarkDeliveredModal } from "@/components/delivery/MarkDeliveredModal";
-import { getKanbanStage, isOnAppointmentDesk, type KanbanStage } from "@/lib/order-filters";
+import { getKanbanStage, isOnAppointmentDesk, isPodPendingOrder, type KanbanStage } from "@/lib/order-filters";
 import {
   Clock,
   Truck,
@@ -380,7 +380,7 @@ export function KanbanView({
                                 className="ui-btn-success ui-btn-sm"
                               >
                                 <CheckCircle2 className="h-3 w-3" />
-                                <span>Delivered</span>
+                                <span>{isPodPendingOrder(order) ? "Upload POD" : "Delivered"}</span>
                               </button>
                             )}
                           </div>

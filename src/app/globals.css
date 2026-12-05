@@ -28,14 +28,15 @@ body {
    status colours come from StatusBadge / ChannelBadge, channel colours from the header gradient.
    ========================================================================== */
 @layer components {
-  /* Zebra rows so long manifests stay readable; hover still wins */
-  .ui-table tbody tr.ui-tr:nth-child(even) { background-color: rgba(238, 242, 255, 0.5); }
-  .ui-table tbody tr.ui-tr:hover { background-color: rgba(224, 231, 255, 0.7); }
+  /* Clear row separation: a dark divider between orders, a faint neutral zebra; hover still wins */
+  .ui-table tbody tr.ui-tr:nth-child(even) { background-color: rgba(248, 250, 252, 0.9); }
+  .ui-table tbody tr.ui-tr:hover { background-color: rgba(238, 242, 255, 0.9); }
+  .ui-table tbody tr.ui-tr:last-child > .ui-td { border-bottom-width: 0; }
 
   /* Surfaces */
   .ui-page { @apply mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8; }
-  .ui-card { @apply rounded-xl border border-slate-300/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.08),0_6px_16px_-8px_rgba(79,70,229,0.18)]; }
-  .ui-card-header { @apply flex items-center justify-between gap-3 border-b border-indigo-100 bg-gradient-to-r from-indigo-50 via-violet-50 to-white px-4 py-3; }
+  .ui-card { @apply rounded-xl border border-slate-300 bg-white shadow-sm; }
+  .ui-card-header { @apply flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3; }
   .ui-card-title { @apply flex items-center gap-2 text-sm font-semibold text-slate-900; }
   .ui-card-body { @apply p-4; }
   .ui-subtle { @apply rounded-lg border border-indigo-100 bg-indigo-50/50; }
@@ -72,13 +73,13 @@ body {
   /* Dark gradient header like the Consignment app's sheet */
   .ui-th { @apply sticky top-0 z-10 border-b-2 border-r border-b-indigo-900/70 border-r-slate-800 bg-slate-900 px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wide text-slate-200; }
   .ui-th:last-child { @apply border-r-0; }
-  .ui-td { @apply border-b border-slate-200 px-3 py-3 align-top; }
+  .ui-td { @apply border-b border-slate-400/80 px-3 py-3 align-top; }
   .ui-tr { @apply transition-colors hover:bg-indigo-50/60; }
 
   /* Overlays */
   .ui-overlay { @apply fixed inset-0 bg-slate-900/40 backdrop-blur-[2px]; }
   .ui-dialog { @apply relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl; }
-  .ui-dialog-header { @apply flex shrink-0 items-center justify-between gap-3 border-b border-indigo-100 bg-gradient-to-r from-indigo-50 via-violet-50 to-white px-5 py-4; }
+  .ui-dialog-header { @apply flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4; }
   .ui-dialog-footer { @apply flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3; }
   .ui-empty { @apply flex flex-col items-center justify-center gap-2 px-6 py-16 text-center text-sm text-slate-500; }
 }

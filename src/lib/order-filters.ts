@@ -54,13 +54,19 @@ export const IN_TRANSIT_COURIER_STATUSES = [
 ];
 export const IN_TRANSIT_ORDER_STATUSES = ["In Transit", "in transit", "IN TRANSIT", "Dispatched", "dispatched"];
 export const DELIVERED_STATUSES = ["Delivered", "delivered", "DELIVERED"];
+/**
+ * Marked delivered by logistics, POD not uploaded yet. Still open: it stays on the Appointment desk
+ * (and in the main app's In Transit tab) and becomes Delivered only when the POD is uploaded.
+ */
+export const POD_PENDING_STATUSES = ["POD Pending", "POD PENDING", "pod pending"];
+export const POD_PENDING_STATUS = "POD Pending";
 export const GRN_ISSUE_STATUSES = ["GRN Issue", "GRN ISSUE", "grn issue"];
 export const PACKED_ORDER_STATUSES = ["Packed", "packed", "PACKED"];
 const BOOKING_EXCLUDED_COURIER_STATUSES = [
   ...IN_TRANSIT_COURIER_STATUSES, ...DELIVERED_STATUSES, "Cancelled", "cancelled", ...GRN_ISSUE_STATUSES,
 ];
 const BOOKING_EXCLUDED_ORDER_STATUSES = [
-  ...IN_TRANSIT_ORDER_STATUSES, ...DELIVERED_STATUSES, "Cancelled", "CANCELLED", "Archive", "ARCHIVED",
+  ...IN_TRANSIT_ORDER_STATUSES, ...POD_PENDING_STATUSES, ...DELIVERED_STATUSES, "Cancelled", "CANCELLED", "Archive", "ARCHIVED",
   ...GRN_ISSUE_STATUSES,
 ];
 const APPOINTMENT_CLOSED_ORDER_STATUSES = [
@@ -84,6 +90,7 @@ export const IN_TRANSIT_MARKER_CONDITION: Prisma.ConsignmentOrderWhereInput = {
   OR: [
     { courierStatus: { in: IN_TRANSIT_COURIER_STATUSES } },
     { status: { in: IN_TRANSIT_ORDER_STATUSES } },
+    { status: { in: POD_PENDING_STATUSES } },
     { pickupDone: true },
     { customData: { path: ["fulfilmentStatus"], equals: "Dispatched" } },
   ],
@@ -155,16 +162,23 @@ export const UPCOMING_FILTER_CONDITIONS: Prisma.ConsignmentOrderWhereInput[] = [
 /** OrderDocument.docType values of an appointment slip (same as the APPOINTMENT_SLIP slot in order-documents.ts). */
 export const APPOINTMENT_SLIP_DOC_TYPES = ["APPOINTMENT_SLIP", "APPOINTMENT_PASS"];
 
+/** Appointment desk split: marked delivered, POD still to upload. */
+export const APPOINTMENT_POD_PENDING_CONDITION: Prisma.ConsignmentOrderWhereInput = {
+  status: { in: POD_PENDING_STATUSES },
+};
+const NOT_POD_PENDING: Prisma.ConsignmentOrderWhereInput = {
+  OR: [{ status: null }, { status: { notIn: POD_PENDING_STATUSES } }],
+};
 /** Appointment desk split: picked up but no appointment slip uploaded yet (needs action). */
 export const APPOINTMENT_NO_SLIP_CONDITION: Prisma.ConsignmentOrderWhereInput = {
-  documents: { none: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } },
+  AND: [NOT_POD_PENDING, { documents: { none: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } } }],
 };
-/** Appointment desk split: an appointment slip is on file. */
+/** Appointment desk split: an appointment slip is on file (and not yet marked delivered). */
 export const APPOINTMENT_HAS_SLIP_CONDITION: Prisma.ConsignmentOrderWhereInput = {
-  documents: { some: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } },
+  AND: [NOT_POD_PENDING, { documents: { some: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } } }],
 };
 
-export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked"] as const;
+export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked", "pod_pending"] as const;
 export type AppointmentSubview = (typeof APPOINTMENT_SUBVIEWS)[number];
 
 /**
@@ -254,6 +268,7 @@ export function hasInTransitMarker(o: OrderStageFields): boolean {
   return (
     inList(IN_TRANSIT_COURIER_STATUSES, o.courierStatus) ||
     inList(IN_TRANSIT_ORDER_STATUSES, o.status) ||
+    inList(POD_PENDING_STATUSES, o.status) ||
     o.pickupDone === true ||
     fulfilmentOf(o) === "Dispatched"
   );
@@ -304,7 +319,12 @@ export function isOnUpcomingDesk(o: OrderStageFields): boolean {
   return !isFullyPacked(o) && isNotDispatched(o);
 }
 
-/** True when an appointment slip is among the loaded documents. Mirrors APPOINTMENT_HAS_SLIP_CONDITION. */
+/** Marked delivered, POD not uploaded yet. Mirrors APPOINTMENT_POD_PENDING_CONDITION. */
+export function isPodPendingOrder(o: OrderStageFields): boolean {
+  return inList(POD_PENDING_STATUSES, o.status);
+}
+
+/** True when an appointment slip is among the loaded documents (the slip part of APPOINTMENT_HAS_SLIP_CONDITION). */
 export function hasAppointmentSlip(o: OrderStageFields): boolean {
   return !!o.documents?.some((d) => APPOINTMENT_SLIP_DOC_TYPES.includes(String(d?.docType || "").toUpperCase()));
 }
@@ -387,7 +407,7 @@ const NOT_IN_TRANSIT_MARKER: Prisma.ConsignmentOrderWhereInput = {
   AND: [
     { pickupDone: false },
     { OR: [{ courierStatus: null }, { courierStatus: { notIn: IN_TRANSIT_COURIER_STATUSES } }] },
-    { OR: [{ status: null }, { status: { notIn: IN_TRANSIT_ORDER_STATUSES } }] },
+    { OR: [{ status: null }, { status: { notIn: [...IN_TRANSIT_ORDER_STATUSES, ...POD_PENDING_STATUSES] } }] },
     FULFILMENT_NOT_DISPATCHED,
   ],
 };

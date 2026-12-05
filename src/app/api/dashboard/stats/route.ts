@@ -9,6 +9,7 @@ import {
   APPOINTMENT_FILTER_CONDITIONS,
   APPOINTMENT_NO_SLIP_CONDITION,
   APPOINTMENT_HAS_SLIP_CONDITION,
+  APPOINTMENT_POD_PENDING_CONDITION,
   APPOINTMENT_APP_VISIBILITY,
   getMetricConditions,
   type MetricKey,
@@ -16,6 +17,18 @@ import {
 import { getIstQuickDateWindows } from "@/lib/date-utils";
 
 export const dynamic = "force-dynamic";
+
+/** Warehouse names change rarely; cache them per permission scope for a minute. */
+const WAREHOUSE_TTL_MS = 60_000;
+const warehouseCache = new Map<string, { at: number; rows: Array<{ warehouseName: string | null }> }>();
+function getCachedWarehouses(scope: string) {
+  const hit = warehouseCache.get(scope);
+  return hit && Date.now() - hit.at < WAREHOUSE_TTL_MS ? hit.rows : null;
+}
+function setCachedWarehouses(scope: string, rows: Array<{ warehouseName: string | null }>) {
+  if (warehouseCache.size > 200) warehouseCache.clear();
+  warehouseCache.set(scope, { at: Date.now(), rows });
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -30,7 +43,7 @@ export async function GET(req: NextRequest) {
     // "Today" is the IST business day (servers run in UTC)
     const { todayStart, tomorrowStart } = getIstQuickDateWindows();
 
-    // Drafts, New, cancelled and archived orders never count in the Appointment app
+    // Drafts, cancelled and archived orders never count in the Appointment app
     const baseWhere = {
       AND: [...APPOINTMENT_APP_VISIBILITY, channelScopeWhere(user)],
     };
@@ -60,9 +73,18 @@ export async function GET(req: NextRequest) {
       ],
     };
 
-    // Calculate metrics using parallel queries for optimal speed
+    // Speed: the screens only need per-desk platform counts, the appointment split and the
+    // warehouse list. Each desk total is the sum of its per-platform groups (one query, not two),
+    // the warehouse list is cached briefly, and the legacy metric counts (no screen shows them) are
+    // only computed on request (?metrics=1).
+    const wantMetrics = req.nextUrl.searchParams.get("metrics") === "1";
+    const zero = Promise.resolve(0);
+    const groupCount = (where: any) =>
+      db.consignmentOrder.groupBy({ by: ["channel"], where, _count: { id: true } });
+    const warehouseScope = JSON.stringify(baseWhere.AND);
+    const cachedWarehouses = getCachedWarehouses(warehouseScope);
+
     const [
-      totalOrders,
       trackingMissing,
       inTransit,
       appointmentScheduled,
@@ -72,96 +94,52 @@ export async function GET(req: NextRequest) {
       pending,
       cancelled,
       channelGroups,
-      bookingCount,
       bookingGroups,
-      appointmentCount,
       appointmentGroups,
       warehousesRaw,
-      upcomingCount,
       upcomingGroups,
       appointmentNoSlipCount,
       appointmentBookedCount,
+      appointmentPodPendingCount,
     ] = await Promise.all([
-      // Total orders
-      db.consignmentOrder.count({
-        where: { AND: baseWhere.AND },
-      }),
+      wantMetrics ? db.consignmentOrder.count({ where: metricWhere("tracking_missing") }) : zero,
+      wantMetrics ? db.consignmentOrder.count({ where: metricWhere("in_transit") }) : zero,
+      wantMetrics ? db.consignmentOrder.count({ where: metricWhere("appointment_scheduled") }) : zero,
+      wantMetrics ? db.consignmentOrder.count({ where: metricWhere("scheduled_today") }) : zero,
+      wantMetrics ? db.consignmentOrder.count({ where: metricWhere("delivered") }) : zero,
+      wantMetrics ? db.consignmentOrder.count({ where: metricWhere("grn_issues") }) : zero,
+      wantMetrics ? db.consignmentOrder.count({ where: metricWhere("pending") }) : zero,
+      wantMetrics ? db.consignmentOrder.count({ where: metricWhere("cancelled") }) : zero,
 
-      // Tracking missing (not cancelled, not delivered, missing trackingId)
-      db.consignmentOrder.count({ where: metricWhere("tracking_missing") }),
+      // Per-platform groups (the desk totals are their sums)
+      groupCount({ AND: baseWhere.AND }),
+      groupCount(bookingWhere),
+      groupCount(appointmentWhere),
 
-      // In transit (Appointment Desk)
-      db.consignmentOrder.count({ where: metricWhere("in_transit") }),
+      // Distinct warehouse names (cached for a minute per permission scope)
+      cachedWarehouses
+        ? Promise.resolve(cachedWarehouses)
+        : db.consignmentOrder.findMany({
+            where: { AND: [...baseWhere.AND, { warehouseName: { not: null } }] },
+            select: { warehouseName: true },
+            distinct: ["warehouseName"],
+          }),
 
-      // Appointment scheduled
-      db.consignmentOrder.count({ where: metricWhere("appointment_scheduled") }),
-
-      // Scheduled today (appointment date on today's IST day)
-      db.consignmentOrder.count({ where: metricWhere("scheduled_today") }),
-
-      // Delivered
-      db.consignmentOrder.count({ where: metricWhere("delivered") }),
-
-      // GRN Issues
-      db.consignmentOrder.count({ where: metricWhere("grn_issues") }),
-
-      // Pending
-      db.consignmentOrder.count({ where: metricWhere("pending") }),
-
-      // Cancelled
-      db.consignmentOrder.count({ where: metricWhere("cancelled") }),
-
-      // Channels breakdown (All Data)
-      db.consignmentOrder.groupBy({
-        by: ["channel"],
-        where: { AND: baseWhere.AND },
-        _count: { id: true },
-      }),
-
-      // Booking Desk: Total count
-      db.consignmentOrder.count({
-        where: bookingWhere,
-      }),
-
-      // Booking Desk: Channels breakdown
-      db.consignmentOrder.groupBy({
-        by: ["channel"],
-        where: bookingWhere,
-        _count: { id: true },
-      }),
-
-      // Appointment Desk: Total count (same as inTransit)
-      db.consignmentOrder.count({
-        where: appointmentWhere,
-      }),
-
-      // Appointment Desk: Channels breakdown
-      db.consignmentOrder.groupBy({
-        by: ["channel"],
-        where: appointmentWhere,
-        _count: { id: true },
-      }),
-
-      // Distinct warehouse names
-      db.consignmentOrder.findMany({
-        where: {
-          AND: [
-            ...baseWhere.AND,
-            { warehouseName: { not: null } },
-          ],
-        },
-        select: { warehouseName: true },
-        distinct: ["warehouseName"],
-      }),
-
-      // Upcoming: total + channels
-      db.consignmentOrder.count({ where: upcomingWhere }),
-      db.consignmentOrder.groupBy({ by: ["channel"], where: upcomingWhere, _count: { id: true } }),
+      groupCount(upcomingWhere),
 
       // Appointment desk split: picked up without an appointment slip / slip on file
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_NO_SLIP_CONDITION] } }),
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_HAS_SLIP_CONDITION] } }),
+      db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_POD_PENDING_CONDITION] } }),
     ]);
+    if (!cachedWarehouses) setCachedWarehouses(warehouseScope, warehousesRaw as any);
+
+    const sumGroups = (groups: unknown) =>
+      (groups as Array<{ _count: { id: number } }>).reduce((n, g) => n + g._count.id, 0);
+    const totalOrders = sumGroups(channelGroups);
+    const bookingCount = sumGroups(bookingGroups);
+    const appointmentCount = sumGroups(appointmentGroups);
+    const upcomingCount = sumGroups(upcomingGroups);
 
     const upcomingChannelCounts: Record<string, number> = {};
     for (const g of (upcomingGroups as Array<{ channel: string; _count: { id: number } }>)) {
@@ -230,6 +208,7 @@ export async function GET(req: NextRequest) {
         appointmentCount,
         appointmentNoSlipCount,
         appointmentBookedCount,
+        appointmentPodPendingCount,
         bookingChannelCounts,
         appointmentChannelCounts,
         activeTotalCount,

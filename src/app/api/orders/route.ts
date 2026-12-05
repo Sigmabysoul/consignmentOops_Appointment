@@ -13,6 +13,7 @@ import {
   APPOINTMENT_FILTER_CONDITIONS,
   APPOINTMENT_NO_SLIP_CONDITION,
   APPOINTMENT_HAS_SLIP_CONDITION,
+  APPOINTMENT_POD_PENDING_CONDITION,
   IN_TRANSIT_ORDER_STATUSES,
   actualPickupInRange,
   getActualPickupDate,
@@ -65,8 +66,10 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get("endDate")?.trim();
     const sortBy = searchParams.get("sortBy") || "createdAt";
     const sortDir = (searchParams.get("sortDir") || "desc").toLowerCase() === "asc" ? "asc" : "desc";
-    // Appointment desk split: "no_slip" (picked up, no appointment slip yet) or "booked" (slip on file)
-    const apptView = (searchParams.get("appt") || "no_slip").toLowerCase() === "booked" ? "booked" : "no_slip";
+    // Appointment desk split: "no_slip" (picked up, no appointment slip yet), "booked" (slip on file)
+    // or "pod_pending" (marked delivered, POD still to upload)
+    const apptParam = (searchParams.get("appt") || "no_slip").toLowerCase();
+    const apptView = apptParam === "booked" || apptParam === "pod_pending" ? apptParam : "no_slip";
 
     // Drafts, New, cancelled and archived orders never reach the Appointment app
     const whereConditions: any = {
@@ -97,7 +100,11 @@ export async function GET(req: NextRequest) {
     } else if (tab === "appointment") {
       whereConditions.AND.push(
         ...APPOINTMENT_FILTER_CONDITIONS,
-        apptView === "booked" ? APPOINTMENT_HAS_SLIP_CONDITION : APPOINTMENT_NO_SLIP_CONDITION
+        apptView === "booked"
+          ? APPOINTMENT_HAS_SLIP_CONDITION
+          : apptView === "pod_pending"
+          ? APPOINTMENT_POD_PENDING_CONDITION
+          : APPOINTMENT_NO_SLIP_CONDITION
       );
     } else if (TAB_METRIC_ALIASES[tab]) {
       whereConditions.AND.push(...(getMetricConditions(TAB_METRIC_ALIASES[tab], metricWindow) || []));
@@ -199,7 +206,16 @@ export async function GET(req: NextRequest) {
         whereConditions.AND.push({ [dateType]: customRange });
       }
     } else if (tab === "appointment") {
-      if (apptView === "no_slip") {
+      if (apptView === "pod_pending") {
+        // Works on the delivery date entered when it was marked delivered
+        if (quickRange) whereConditions.AND.push({ deliveryDate: quickRange });
+        else if (quickDate === "overdue") whereConditions.AND.push({ deliveryDate: { lt: w.todayStart } });
+        if (hasCustomRange) {
+          whereConditions.AND.push(
+            dateType === "actualPickupDate" ? actualPickupInRange(customRange) : { [dateType === "appointmentDate" ? "appointmentDate" : "deliveryDate"]: customRange }
+          );
+        }
+      } else if (apptView === "no_slip") {
         if (quickRange) whereConditions.AND.push(actualPickupInRange(quickRange));
         else if (quickDate === "overdue") whereConditions.AND.push(actualPickupInRange({ lt: w.todayStart }));
         if (hasCustomRange) {
@@ -365,20 +381,24 @@ export async function GET(req: NextRequest) {
     // picker already shows never fired a save).
     await persistDefaultCouriers(orders);
 
-    // Fetch personal internal notes isolated to Appointment application (safe self-healing)
+    // Speed: notes, planned pickups and dispatch events are independent lookups, so they run in
+    // parallel. Planned pickups only matter before pickup (not on the Appointment desk); actual
+    // pickup only for dispatched orders.
     const orderIds = orders.map((o) => o.id);
-    const notesMap = await getAppointmentNotesMap(orderIds);
-    const plansMap = await getPickupPlansMap(orderIds);
-
-    // Actual pickup = the dispatch event recorded by the main app (status → In Transit, or pickupDone)
     const dispatchedIds = orders.filter((o) => hasInTransitMarker(o)).map((o) => o.id);
-    const [dispatchHistory, dispatchAudits] = dispatchedIds.length
-      ? await Promise.all([
-          db.orderStatusHistory.findMany({
+    const planIds = tab === "appointment" ? [] : orders.filter((o) => !hasInTransitMarker(o)).map((o) => o.id);
+    const [notesMap, plansMap, dispatchHistory, dispatchAudits] = await Promise.all([
+      getAppointmentNotesMap(orderIds),
+      planIds.length ? getPickupPlansMap(planIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof getPickupPlansMap>>),
+      // Actual pickup = the dispatch event recorded by the main app (status -> In Transit, or pickupDone)
+      dispatchedIds.length
+        ? db.orderStatusHistory.findMany({
             where: { orderId: { in: dispatchedIds }, toStatus: { in: IN_TRANSIT_ORDER_STATUSES, mode: "insensitive" } },
             select: { orderId: true, toStatus: true, timestamp: true },
-          }),
-          db.auditLog.findMany({
+          })
+        : Promise.resolve([] as Array<{ orderId: string; toStatus: string | null; timestamp: Date }>),
+      dispatchedIds.length
+        ? db.auditLog.findMany({
             where: {
               orderId: { in: dispatchedIds },
               OR: [
@@ -387,9 +407,9 @@ export async function GET(req: NextRequest) {
               ],
             },
             select: { orderId: true, action: true, fieldChanged: true, newValue: true, timestamp: true },
-          }),
-        ])
-      : [[], []];
+          })
+        : Promise.resolve([] as Array<{ orderId: string | null; action: string; fieldChanged: string | null; newValue: string | null; timestamp: Date }>),
+    ]);
     const actualPickupById = new Map<string, Date | null>();
     for (const id of dispatchedIds) {
       actualPickupById.set(
