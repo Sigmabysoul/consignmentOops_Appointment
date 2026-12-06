@@ -28,6 +28,10 @@ export async function POST(req: NextRequest) {
       rovCover: body.rovCover || "none",
       invoiceValue: typeof body.invoiceValue === "number" ? body.invoiceValue : parseFloat(body.invoiceValue) || 0,
       volumeCbm: Number(body.volumeCbm) > 0 ? Number(body.volumeCbm) : null,
+      // ODA warehouse: explicit true/false, else detected from warehouseName (Shipping Presets list).
+      odaWarehouse: typeof body.odaWarehouse === "boolean" ? body.odaWarehouse : undefined,
+      warehouseName: typeof body.warehouseName === "string" ? body.warehouseName : null,
+      hamali: Number(body.hamali) > 0 ? Number(Number(body.hamali).toFixed(2)) : 0,
     };
 
     // Load active presets from database/storage

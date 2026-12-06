@@ -21,8 +21,8 @@ import {
 } from "../src/lib/order-logistics-autofill";
 
 describe("OM Logistics Pure Pricing Module — Specification Verification", () => {
-  describe("Section 7 Worked Examples (Exact Matches)", () => {
-    test("Example 1: West, 250 kg, surface -> Freight 1637.50, Fuel 327.50, CN 100, GST 371.70, Total ₹2,436.70", () => {
+  describe("Worked Examples: one rate per kg (temporary ₹6.50) + 20% fuel + ₹100 CN", () => {
+    test("Example 1: West, 250 kg -> Freight 1625, Fuel 325, CN 100, GST 369, Total ₹2,419", () => {
       const result = calculateOmDeliveryCost({
         state: "Maharashtra",
         weightKg: 250,
@@ -36,17 +36,18 @@ describe("OM Logistics Pure Pricing Module — Specification Verification", () =
       if (!result.success) return;
 
       assert.strictEqual(result.zone, "West");
-      assert.strictEqual(result.freight, 1637.5);
-      assert.strictEqual(result.fuel, 327.5);
+      assert.strictEqual(result.ratePerKg, 6.5);
+      assert.strictEqual(result.freight, 1625);
+      assert.strictEqual(result.fuel, 325);
       assert.strictEqual(result.cn, 100);
       assert.strictEqual(result.oda, 0);
       assert.strictEqual(result.appointment, 0);
-      assert.strictEqual(result.subtotal, 2065);
-      assert.strictEqual(result.gstAmount, 371.7);
-      assert.strictEqual(result.totalAmount, 2436.7);
+      assert.strictEqual(result.subtotal, 2050);
+      assert.strictEqual(result.gstAmount, 369);
+      assert.strictEqual(result.totalAmount, 2419);
     });
 
-    test("Example 2: West, 400 kg -> 400 × ₹10 = 4000, GST 720, Total ₹4,720.00", () => {
+    test("Example 2: West, 400 kg -> same rate above 250 kg, fuel and CN still charged: 2600 + 520 + 100 = 3220, Total ₹3,799.60", () => {
       const result = calculateOmDeliveryCost({
         state: "Gujarat",
         weightKg: 400,
@@ -60,41 +61,28 @@ describe("OM Logistics Pure Pricing Module — Specification Verification", () =
       if (!result.success) return;
 
       assert.strictEqual(result.zone, "West");
-      assert.strictEqual(result.ratePerKg, 10);
-      assert.strictEqual(result.freight, 4000);
-      assert.strictEqual(result.fuel, 0);
-      assert.strictEqual(result.cn, 0);
-      assert.strictEqual(result.subtotal, 4000);
-      assert.strictEqual(result.gstAmount, 720);
-      assert.strictEqual(result.totalAmount, 4720);
-      assert.strictEqual(result.costPerKg, 11.8);
+      assert.strictEqual(result.ratePerKg, 6.5);
+      assert.strictEqual(result.freight, 2600);
+      assert.strictEqual(result.fuel, 520);
+      assert.strictEqual(result.cn, 100);
+      assert.strictEqual(result.subtotal, 3220);
+      assert.strictEqual(result.gstAmount, 579.6);
+      assert.strictEqual(result.totalAmount, 3799.6);
+      assert.strictEqual(result.costPerKg, 9.5);
     });
 
-    test("Example 3: Central, 400 kg -> 400 × ₹18 = 7200, GST 1296, Total ₹8,496.00", () => {
-      const result = calculateOmDeliveryCost({
-        state: "Madhya Pradesh",
-        weightKg: 400,
-        mode: "surface",
-        odaDistanceKm: 0,
-        appointmentDelivery: false,
-        rovCover: "none",
-      });
-
-      assert.strictEqual(result.success, true);
-      if (!result.success) return;
-
-      assert.strictEqual(result.zone, "Central");
-      assert.strictEqual(result.ratePerKg, 18);
-      assert.strictEqual(result.freight, 7200);
-      assert.strictEqual(result.fuel, 0);
-      assert.strictEqual(result.cn, 0);
-      assert.strictEqual(result.subtotal, 7200);
-      assert.strictEqual(result.gstAmount, 1296);
-      assert.strictEqual(result.totalAmount, 8496);
-      assert.strictEqual(result.costPerKg, 21.24);
+    test("Example 3: every zone uses the same temporary rate and 20% fuel (Northeast 300 kg now priced)", () => {
+      for (const state of ALL_STATES.filter((s) => getZoneForState(s))) {
+        const r = calculateOmDeliveryCost({ state, weightKg: 300 });
+        assert.strictEqual(r.success, true, state);
+        if (!r.success) continue;
+        assert.strictEqual(r.ratePerKg, 6.5, state);
+        assert.strictEqual(r.fuel, 390, state);
+        assert.strictEqual(r.cn, 100, state);
+      }
     });
 
-    test("Example 4: West, 400 kg, ODA at 120 km, appointment delivery -> 4000 + 3450 + 1000 = 8450, GST 1521, Total ₹9,971.00", () => {
+    test("Example 4: West, 400 kg, ODA at 120 km, appointment -> 3220 + 3450 + 750 = 7420, GST 1335.60, Total ₹8,755.60", () => {
       const result = calculateOmDeliveryCost({
         state: "Maharashtra",
         weightKg: 400,
@@ -108,70 +96,68 @@ describe("OM Logistics Pure Pricing Module — Specification Verification", () =
       if (!result.success) return;
 
       assert.strictEqual(result.zone, "West");
-      assert.strictEqual(result.freight, 4000);
-      assert.strictEqual(result.fuel, 0);
-      assert.strictEqual(result.cn, 0);
+      assert.strictEqual(result.freight, 2600);
+      assert.strictEqual(result.fuel, 520);
+      assert.strictEqual(result.cn, 100);
       assert.strictEqual(result.oda, 3450);
-      assert.strictEqual(result.appointment, 1000);
-      assert.strictEqual(result.subtotal, 8450);
-      assert.strictEqual(result.gstAmount, 1521);
-      assert.strictEqual(result.totalAmount, 9971);
-      assert.strictEqual(result.costPerKg, 24.93);
+      assert.strictEqual(result.appointment, 750);
+      assert.strictEqual(result.subtotal, 7420);
+      assert.strictEqual(result.gstAmount, 1335.6);
+      assert.strictEqual(result.totalAmount, 8755.6);
+      assert.strictEqual(result.costPerKg, 21.89);
     });
 
-    test("Example 5: West, 251 kg -> 251 × 10 = 2510, GST 451.80, Total ₹2,961.80", () => {
+    test("Example 5: ODA warehouse Jaipur J4, 200 kg -> ₹1,380 added automatically", () => {
       const result = calculateOmDeliveryCost({
-        state: "Goa",
-        weightKg: 251,
-        mode: "surface",
-        odaDistanceKm: 0,
-        appointmentDelivery: false,
-        rovCover: "none",
+        state: "Rajasthan",
+        weightKg: 200,
+        warehouseName: "Blinkit Jaipur J4 Feeder Warehouse",
       });
-
       assert.strictEqual(result.success, true);
       if (!result.success) return;
+      assert.strictEqual(result.oda, 1380);
+      assert.match(result.lineItems.find((l) => l.key === "oda")!.note, /Jaipur J4/);
+      assert.strictEqual(result.subtotal, 1300 + 260 + 100 + 1380);
 
-      assert.strictEqual(result.zone, "West");
-      assert.strictEqual(result.ratePerKg, 10);
-      assert.strictEqual(result.freight, 2510);
-      assert.strictEqual(result.fuel, 0);
-      assert.strictEqual(result.cn, 0);
-      assert.strictEqual(result.subtotal, 2510);
-      assert.strictEqual(result.gstAmount, 451.8);
-      assert.strictEqual(result.totalAmount, 2961.8);
-    });
+      // Whole words only: J40 is not J4; the operator can still tick or untick it.
+      const j40 = calculateOmDeliveryCost({ state: "Rajasthan", weightKg: 200, warehouseName: "Jaipur J40" });
+      assert.ok(j40.success && j40.oda === 0);
+      const ticked = calculateOmDeliveryCost({ state: "Rajasthan", weightKg: 200, warehouseName: "Jaipur J40", odaWarehouse: true });
+      assert.ok(ticked.success && ticked.oda === 1380);
+      const unticked = calculateOmDeliveryCost({ state: "Rajasthan", weightKg: 200, warehouseName: "Jaipur J4", odaWarehouse: false });
+      assert.ok(unticked.success && unticked.oda === 0);
 
-    test("Example 6: Northeast, 300 kg -> Error: No rate listed for this zone and weight, confirm with Om Logistics", () => {
-      const result = calculateOmDeliveryCost({
-        state: "Assam (Other)",
-        weightKg: 300,
-        mode: "surface",
-      });
-
-      assert.strictEqual(result.success, false);
-      if (result.success) return;
-
-      assert.strictEqual(
-        result.error,
-        "No rate listed for this zone and weight, confirm with Om Logistics"
+      // Other warehouses come from the OM config list (Shipping Presets).
+      const custom = calculateOmDeliveryCost(
+        { state: "Rajasthan", weightKg: 200, warehouseName: "Instamart Jodhpur DS2" },
+        { customConfig: { ...DEFAULT_OM_CONFIG, odaWarehouses: ["Jaipur J4", "jodhpur ds2"] } }
       );
+      assert.ok(custom.success && custom.oda === 1380);
     });
 
-    test("Example 7: West, 5000 kg -> Error: No rate listed for this zone and weight, confirm with Om Logistics", () => {
+    test("Example 6: optional hamali is added before GST", () => {
+      const result = calculateOmDeliveryCost({ state: "Maharashtra", weightKg: 250, hamali: 300 });
+      assert.strictEqual(result.success, true);
+      if (!result.success) return;
+      assert.strictEqual(result.hamali, 300);
+      assert.strictEqual(result.subtotal, 2350);
+      assert.strictEqual(result.gstAmount, 423);
+      const none = calculateOmDeliveryCost({ state: "Maharashtra", weightKg: 250 });
+      assert.ok(none.success && none.hamali === 0 && !none.lineItems.some((l) => l.key === "hamali"));
+    });
+
+    test("Example 7: West, 5000 kg -> one rate for every weight", () => {
       const result = calculateOmDeliveryCost({
         state: "Maharashtra",
         weightKg: 5000,
         mode: "surface",
       });
 
-      assert.strictEqual(result.success, false);
-      if (result.success) return;
-
-      assert.strictEqual(
-        result.error,
-        "No rate listed for this zone and weight, confirm with Om Logistics"
-      );
+      assert.strictEqual(result.success, true);
+      if (!result.success) return;
+      assert.strictEqual(result.freight, 32500);
+      assert.strictEqual(result.fuel, 6500);
+      assert.strictEqual(result.cn, 100);
     });
 
     test("Example 8: Unmapped state -> Error: Destination not mapped, confirm zone with Om Logistics", () => {
@@ -304,26 +290,13 @@ describe("OM Logistics Pure Pricing Module — Specification Verification", () =
       assert.strictEqual(rAir.totalAmount, 15930);
     });
 
-    test("Appointment delivery charge: max(1000, 1 * W)", () => {
-      // 500 kg -> max(1000, 500) = 1000
-      const r500 = calculateOmDeliveryCost({
-        state: "West Bengal (Kolkata)",
-        weightKg: 500,
-        appointmentDelivery: true,
-      });
-      assert.strictEqual(r500.success, true);
-      if (!r500.success) return;
-      assert.strictEqual(r500.appointment, 1000);
-
-      // 1200 kg -> max(1000, 1200) = 1200
-      const r1200 = calculateOmDeliveryCost({
-        state: "West Bengal (Other)",
-        weightKg: 1200,
-        appointmentDelivery: true,
-      });
-      assert.strictEqual(r1200.success, true);
-      if (!r1200.success) return;
-      assert.strictEqual(r1200.appointment, 1200);
+    test("Appointment delivery charge: flat ₹750 at any weight", () => {
+      for (const weightKg of [50, 500, 1200]) {
+        const r = calculateOmDeliveryCost({ state: "West Bengal (Other)", weightKg, appointmentDelivery: true });
+        assert.strictEqual(r.success, true);
+        if (!r.success) return;
+        assert.strictEqual(r.appointment, 750, `${weightKg} kg`);
+      }
     });
   });
 
@@ -345,10 +318,10 @@ describe("OM Logistics Pure Pricing Module — Specification Verification", () =
       assert.strictEqual(typeof comparison.lowestCostAmount, "number");
       assert.strictEqual(typeof comparison.omSurfaceTotal, "number");
 
-      // Verify OM Surface exists and has estimate matching Ex 2 + Appt (4000 + 1000 = 5000, GST 900 -> 5900)
+      // OM Surface = Ex 2 + flat appointment (3220 + 750 = 3970, GST 714.60 -> 4684.60)
       const omSurface = comparison.carriers.find((c) => c.id === "om-surface");
       assert.ok(omSurface);
-      assert.strictEqual(omSurface?.estimatedTotal, 5900);
+      assert.strictEqual(omSurface?.estimatedTotal, 4684.6);
     });
 
     test("Enforces channel-specific courier filtering per Rules 4, 5, 6", () => {

@@ -167,7 +167,7 @@ export const DEFAULT_CARRIER_PRESETS: CarrierRatePreset[] = [
 
 /** One row of the itemised cost breakdown shown in the Booking Desk rate dropdown. */
 export interface CarrierChargeLine {
-  key: "freight" | "fuel" | "cn" | "oda" | "appointment" | "rov";
+  key: "freight" | "fuel" | "cn" | "oda" | "appointment" | "rov" | "hamali";
   label: string;
   /** How the amount was worked out, or why the charge is not applied. */
   basis: string;
@@ -193,6 +193,8 @@ export interface CarrierComparisonItem {
     oda: number;
     appointment: number;
     rov: number;
+    /** OM only: optional hamali (loading / unloading labour) entered by the operator. */
+    hamali?: number;
     subtotal: number;
     gst: number;
   };
@@ -232,7 +234,6 @@ const inr = (n: number) =>
 export function buildOmChargeLines(est: OmDeliveryResult, input: OmDeliveryInput): CarrierChargeLine[] {
   if (!est.success) return [];
   const applied = new Map(est.lineItems.map((l) => [l.key, l]));
-  const isHeavy = est.lineItems.some((l) => l.key === "freight" && /heavy/i.test(l.label));
   const line = (
     key: CarrierChargeLine["key"],
     label: string,
@@ -245,11 +246,12 @@ export function buildOmChargeLines(est: OmDeliveryResult, input: OmDeliveryInput
   };
   return [
     line("freight", "Surface Freight", "—"),
-    line("fuel", "DPH / Fuel Surcharge", isHeavy ? "Included in heavy-slab rate (above 250 kg)" : "Not charged in this zone"),
-    line("cn", "Consignment Note (CN)", isHeavy ? "Included in heavy-slab rate (above 250 kg)" : "Not charged in this zone"),
-    line("oda", "ODA Delivery Surcharge", "Only when the drop is more than 40 km outside the delivery area"),
+    line("fuel", "DPH / Fuel Surcharge", "Not charged in this zone"),
+    line("cn", "Consignment Note (CN)", "Not charged in this zone"),
+    line("oda", "ODA Delivery Surcharge", "Only for an ODA warehouse or a drop more than 40 km outside the delivery area"),
     line("appointment", "Appointment Delivery", input.appointmentDelivery ? "—" : "Appointment delivery not selected"),
     line("rov", "ROV (Risk of Value)", "No ROV cover selected"),
+    line("hamali", "Hamali (loading / unloading)", "No hamali entered"),
   ];
 }
 
@@ -343,6 +345,7 @@ export function compareShippingCarriers(
       const oda = omSurfaceRes.lineItems.find((l) => l.key === "oda")?.amount || 0;
       const appointment = omSurfaceRes.lineItems.find((l) => l.key === "appointment")?.amount || 0;
       const rov = omSurfaceRes.lineItems.find((l) => l.key === "rov")?.amount || 0;
+      const hamali = omSurfaceRes.hamali || 0;
 
       const isSpecialOrNE = ["Northeast", "7 Sister", "Special Zone"].includes(omSurfaceRes.zone);
 
@@ -364,6 +367,7 @@ export function compareShippingCarriers(
           oda: Number(oda.toFixed(2)),
           appointment: Number(appointment.toFixed(2)),
           rov: Number(rov.toFixed(2)),
+          hamali: Number(hamali.toFixed(2)),
           subtotal: Number(omSurfaceRes.subtotal.toFixed(2)),
           gst: Number(omSurfaceRes.gstAmount.toFixed(2)),
         },

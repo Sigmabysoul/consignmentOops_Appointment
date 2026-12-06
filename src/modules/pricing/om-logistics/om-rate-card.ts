@@ -1,16 +1,42 @@
 import { OmRateRow } from "./types";
 
+/** Temporary flat rate (₹/kg) until OM Logistics confirms the real per-zone rates. */
+export const OM_TEMP_RATE_PER_KG = 6.5;
+
+/** Top of the single weight slab: one rate applies to every weight. */
+export const OM_MAX_SLAB_KG = 100000;
+
+const ZONE_GROUPS: Array<{ id: string; zones: string[]; label: string }> = [
+  { id: "om-main", zones: ["West", "South", "East", "North", "Central"], label: "West, South, East, North, Central" },
+  { id: "om-kolkata", zones: ["East-Kolkata"], label: "Local Kolkata" },
+  { id: "om-northeast", zones: ["Northeast"], label: "Northeast" },
+  { id: "om-guwahati", zones: ["Guwahati"], label: "Guwahati" },
+  { id: "om-special", zones: ["Special Zone"], label: "Special Zone" },
+  { id: "om-7sister", zones: ["7 Sister"], label: "7 Sister" },
+];
+
 /**
- * OM Logistics Supply Chain Pvt Ltd Surface Rate Card
- * Commercial Ex Kolkata, Surface, Per Kg (revised 1 Aug 2026).
- *
- * Rules:
- * - Rows above 250 kg are all-inclusive (no fuel surcharge, no CN charge).
- * - Special Zone and 7 Sister have no rates above 250 kg.
- * - Northeast has no rates for 251–500 kg.
- * - The East-Kolkata 501–1000 kg rate of ₹18 is flagged as unconfirmed.
+ * OM Logistics surface rate card: ONE rate per kg for every weight, plus 20% fuel on freight and
+ * a ₹100 CN (docket) charge. Every zone uses the temporary ₹6.50/kg until OM confirms its rates;
+ * change them per zone in Shipping Presets → OM rates.
  */
-export const DEFAULT_OM_RATE_CARD: OmRateRow[] = [
+export const DEFAULT_OM_RATE_CARD: OmRateRow[] = ZONE_GROUPS.map((g) => ({
+  id: g.id,
+  zones: g.zones,
+  minKg: 0,
+  maxKg: OM_MAX_SLAB_KG,
+  ratePerKg: OM_TEMP_RATE_PER_KG,
+  fuelPercent: 20,
+  cnCharge: 100,
+  note: `${g.label}: temporary ₹${OM_TEMP_RATE_PER_KG.toFixed(2)}/kg, all weights (awaiting OM's confirmed rate)`,
+}));
+
+/**
+ * The previous slab card (Commercial Ex Kolkata, revised 1 Aug 2026: light slab up to 250 kg with
+ * fuel + CN, all-inclusive heavy slabs above). Kept only so saved presets that still hold it
+ * unchanged are upgraded to DEFAULT_OM_RATE_CARD. Not used for pricing.
+ */
+export const LEGACY_OM_RATE_CARD_2026_08: OmRateRow[] = [
   // ── Light Slab (0–250 kg): Subject to DPH/Fuel % + CN Charge ₹100 ──
   {
     id: "om-light-main",

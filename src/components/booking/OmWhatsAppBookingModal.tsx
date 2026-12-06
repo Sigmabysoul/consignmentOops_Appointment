@@ -27,12 +27,15 @@ import {
   getWhatsAppUniversalUrl,
 } from "@/lib/om-whatsapp-booking";
 import { formatDateDisplay } from "@/lib/date-utils";
+import { getOrderInvoiceValue } from "@/lib/order-logistics-autofill";
 
 interface OmWhatsAppBookingModalProps {
   order: AppointmentOrder | null;
   isOpen: boolean;
   onClose: () => void;
   onOrderUpdated?: () => void;
+  /** Invoice value already known on the booking screen (tax invoice read or typed there). */
+  defaultInvoiceValue?: number;
 }
 
 export function OmWhatsAppBookingModal({
@@ -40,6 +43,7 @@ export function OmWhatsAppBookingModal({
   isOpen,
   onClose,
   onOrderUpdated,
+  defaultInvoiceValue,
 }: OmWhatsAppBookingModalProps) {
   const { showToast } = useToast();
 
@@ -73,14 +77,16 @@ export function OmWhatsAppBookingModal({
   useEffect(() => {
     if (!order) return;
 
+    // Filled in automatically: the booking screen's value, else the uploaded tax invoice / order total.
     const initialVal =
-      (order.customData as any)?.invoiceValue ||
+      (typeof defaultInvoiceValue === "number" && defaultInvoiceValue > 0 ? defaultInvoiceValue : 0) ||
+      getOrderInvoiceValue(order) ||
       (order.customData as any)?.declaredValue ||
       "";
     setDeclaredValue(initialVal ? String(initialVal) : "");
     setIsEditingDraft(false);
     setManualDraftText("");
-  }, [order]);
+  }, [order, isOpen, defaultInvoiceValue]);
 
   if (!isOpen || !order) return null;
 

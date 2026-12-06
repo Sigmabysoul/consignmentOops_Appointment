@@ -4,6 +4,7 @@ import {
   DEFAULT_STATE_ZONE_MAP,
   DEFAULT_ODA_MATRIX,
   DEFAULT_OM_CONFIG,
+  LEGACY_OM_RATE_CARD_2026_08,
   OmRateRow,
   OdaBand,
   OmPricingConfig,
@@ -91,8 +92,10 @@ export async function getActiveShippingPresets(client: any = db): Promise<Unifie
     if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
       const stored = rows[0].data as Partial<UnifiedShippingPresets>;
       const merged: UnifiedShippingPresets = {
-        omRateCard: Array.isArray(stored.omRateCard) && stored.omRateCard.length > 0 ? stored.omRateCard : defaults.omRateCard,
-        omConfig: stored.omConfig ? { ...defaults.omConfig, ...stored.omConfig } : defaults.omConfig,
+        omRateCard: upgradeLegacyOmRateCard(
+          Array.isArray(stored.omRateCard) && stored.omRateCard.length > 0 ? stored.omRateCard : defaults.omRateCard
+        ),
+        omConfig: stored.omConfig ? upgradeLegacyOmConfig({ ...defaults.omConfig, ...stored.omConfig }) : defaults.omConfig,
         carrierPresets: withLiveQuoteCarriers(
           Array.isArray(stored.carrierPresets) && stored.carrierPresets.length > 0 ? stored.carrierPresets : defaults.carrierPresets
         ),
@@ -196,4 +199,30 @@ function withLiveQuoteCarriers(list: CarrierRatePreset[]): CarrierRatePreset[] {
     return def && !p.zoneRatesPerKg ? { ...def, isActive: p.isActive } : p;
   });
   return [...upgraded.filter((p) => !p.liveQuoteOnly && !live.some((l) => l.id === p.id)), ...live];
+}
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * A saved OM rate card that is still the untouched Aug 2026 slab card is replaced by the current
+ * default (one rate per kg for every weight). A card an admin has edited is kept as saved.
+ */
+export function upgradeLegacyOmRateCard(card: OmRateRow[]): OmRateRow[] {
+  return sameJson(card, LEGACY_OM_RATE_CARD_2026_08) ? JSON.parse(JSON.stringify(DEFAULT_OM_RATE_CARD)) : card;
+}
+
+/**
+ * Saved OM settings still holding an old default move to the current one: volumetric 10.2 kg/CFT
+ * → the sheet's 6.2926 (÷4500), appointment max(₹1,000, ₹1/kg) → flat ₹750. Values an admin
+ * changed to something else are kept.
+ */
+export function upgradeLegacyOmConfig(cfg: OmPricingConfig): OmPricingConfig {
+  const out = { ...cfg };
+  if (out.volumetricKgPerCft === 10.2) out.volumetricKgPerCft = DEFAULT_OM_CONFIG.volumetricKgPerCft;
+  if (out.appointmentMinFee === 1000 && out.appointmentPerKgFee === 1) {
+    out.appointmentMinFee = DEFAULT_OM_CONFIG.appointmentMinFee;
+    out.appointmentPerKgFee = DEFAULT_OM_CONFIG.appointmentPerKgFee;
+  }
+  if (!Array.isArray(out.odaWarehouses)) out.odaWarehouses = [...(DEFAULT_OM_CONFIG.odaWarehouses ?? [])];
+  return out;
 }

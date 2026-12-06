@@ -1,5 +1,6 @@
 import { AppointmentOrder } from "@/lib/types";
 import { extractBoxDimensionGroups } from "@/lib/dimension-helper";
+import { getOrderInvoiceValue } from "./order-logistics-autofill";
 
 export interface OmWhatsAppConfig {
   phoneNumber: string;
@@ -140,7 +141,8 @@ export function buildOmWhatsAppDraft(
     const num = Number(declaredValue);
     valStr = isNaN(num) ? String(declaredValue).trim() : num.toFixed(2);
   } else {
-    const customVal = (order.customData as any)?.invoiceValue || (order.customData as any)?.declaredValue;
+    // Tax invoice read from the documents, else the order's invoice value / total, else a declared value.
+    const customVal = getOrderInvoiceValue(order) || (order.customData as any)?.declaredValue;
     if (customVal) {
       const num = Number(customVal);
       valStr = isNaN(num) ? String(customVal) : num.toFixed(2);

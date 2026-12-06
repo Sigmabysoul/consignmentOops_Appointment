@@ -150,3 +150,11 @@ describe("OM Logistics WhatsApp Pickup Booking Automation", () => {
     );
   });
 });
+
+describe("OM WhatsApp draft: invoice value filled in automatically", () => {
+  it("uses the value read from the uploaded tax invoice when none is typed", () => {
+    const order: any = { id: "x", customData: { invoice: { value: 77662.5, number: "INV-1" } }, items: [] };
+    const draft = buildOmWhatsAppDraft(order, { ...DEFAULT_OM_WHATSAPP_CONFIG, draftTemplate: "V={{orderValue}}" } as OmWhatsAppConfig);
+    assert.equal(draft, "V=77662.50");
+  });
+});

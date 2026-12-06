@@ -1,18 +1,27 @@
 import { OmPricingConfig } from "./types";
 
+/**
+ * Volumetric kg per cubic foot, matching the booking sheet's formula: L × B × H (cm) ÷ 4500.
+ * One cubic foot is 28,316.85 cm³, so 28,316.85 ÷ 4500 = 6.2926 kg per CFT (1 CBM = 222.22 kg).
+ */
+export const OM_SHEET_KG_PER_CFT = 6.2926;
+
 export const DEFAULT_OM_CONFIG: OmPricingConfig = {
   gstPercent: 18,
   cnChargeLightSlab: 100,
   airExpressRatePerKg: 135,
-  appointmentMinFee: 1000,
-  appointmentPerKgFee: 1,
+  // Appointment delivery is a flat ₹750 per docket (per-kg part 0).
+  appointmentMinFee: 750,
+  appointmentPerKgFee: 0,
   appointmentThresholdKg: 1000,
   rovShipperRiskPercent: 0.3,
   rovShipperRiskMin: 100,
   rovCarrierRiskPercent: 0.8,
   rovCarrierRiskMin: 300,
   lightSlabMaxKg: 250,
-  volumetricKgPerCft: 10.2,
+  volumetricKgPerCft: OM_SHEET_KG_PER_CFT,
+  // Warehouses OM treats as ODA: an order delivered to one gets the first ODA band (₹1,380 up to 350 kg).
+  odaWarehouses: ["Jaipur J4"],
   pickupPin: "700100",
   transporterId: "88AAECO4660K1Z7",
   informationalNotes: [

@@ -416,5 +416,7 @@ export function getInitialLogisticsInput(order: AppointmentOrder): OmDeliveryInp
     appointmentDelivery: true, // deliveries are appointment-based by default
     rovCover: "shipper", // owner's (shipper) risk is the default; carrier risk or none only by choice
     invoiceValue,
+    // ODA warehouses (e.g. Jaipur J4) are detected from this against the OM config list.
+    warehouseName: order.warehouseName ?? null,
   };
 }

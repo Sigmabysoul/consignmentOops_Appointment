@@ -8,7 +8,7 @@ import {
 } from "./types";
 import { DEFAULT_OM_RATE_CARD } from "./om-rate-card";
 import { getZoneForState } from "./state-zone-mapping";
-import { getOdaCharge } from "./oda-matrix";
+import { getOdaCharge, ODA_DISTANCE_BANDS } from "./oda-matrix";
 import { findSlab } from "./slab-match";
 import { DEFAULT_OM_CONFIG } from "./pricing-config";
 
@@ -32,6 +32,26 @@ export function omChargeableWeight(
     : { chargeableKg: actualKg, volumetricKg, basis: "actual" };
 }
 
+const normalizeName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * The ODA warehouse entry a warehouse name matches ("Blinkit Jaipur J4 Feeder" matches "Jaipur J4"),
+ * or null. Case, punctuation and spacing are ignored; the entry must match whole words, so
+ * "Jaipur J4" never matches "Jaipur J40".
+ */
+export function matchOmOdaWarehouse(
+  warehouseName: string | null | undefined,
+  odaWarehouses: string[] | null | undefined
+): string | null {
+  const name = ` ${normalizeName(String(warehouseName ?? ""))} `;
+  if (!name.trim() || !Array.isArray(odaWarehouses)) return null;
+  for (const entry of odaWarehouses) {
+    const key = normalizeName(String(entry ?? ""));
+    if (key && name.includes(` ${key} `)) return entry;
+  }
+  return null;
+}
+
 export interface PricingOptions {
   customRateCard?: OmRateRow[];
   customStateZoneMap?: Record<string, string>;
@@ -43,7 +63,7 @@ export interface PricingOptions {
  * Pure pricing module for OM Logistics Supply Chain Pvt Ltd delivery cost estimation.
  * No UI, no network calls, no framework imports.
  *
- * Implements exact specification from Commercial Ex Kolkata, Surface, Per Kg rate card.
+ * Surface: one rate per kg for every weight + fuel % + CN charge (see om-rate-card.ts).
  */
 export function calculateOmDeliveryCost(
   input: OmDeliveryInput,
@@ -57,6 +77,7 @@ export function calculateOmDeliveryCost(
     appointmentDelivery = false,
     rovCover = "none",
     invoiceValue = 0,
+    hamali: rawHamali = 0,
   } = input;
 
   const config = options?.customConfig || DEFAULT_OM_CONFIG;
@@ -109,12 +130,7 @@ export function calculateOmDeliveryCost(
       note: `₹${config.airExpressRatePerKg}/kg × ${W} kg (all-inclusive)`,
     });
   } else {
-    // Surface Mode
-    const isLightSlab = W <= config.lightSlabMaxKg;
-
-    // Find matching rate row by zone and weight slab
-    // Rows are whole-number labelled (0–250, 251–500, …): a fractional weight such as 250.5 kg
-    // belongs to the 251–500 row (prevMax < W <= maxKg), exact boundaries stay where they were.
+    // Surface Mode: one rate per kg for every weight, plus the row's fuel % and CN charge.
     const matchingRow = findSlab(
       rateCard.filter((r) => r.zones.includes(zone)),
       W,
@@ -130,41 +146,30 @@ export function calculateOmDeliveryCost(
 
     appliedRatePerKg = matchingRow.ratePerKg;
     freight = Number((matchingRow.ratePerKg * W).toFixed(2));
+    lineItems.push({
+      key: "freight",
+      label: "Surface Freight",
+      amount: freight,
+      note: `₹${matchingRow.ratePerKg.toFixed(2)}/kg × ${W} kg${weightNote}`,
+    });
 
-    if (isLightSlab) {
+    if (matchingRow.fuelPercent > 0) {
+      fuel = Number(((freight * matchingRow.fuelPercent) / 100).toFixed(2));
       lineItems.push({
-        key: "freight",
-        label: "Surface Freight",
-        amount: freight,
-        note: `₹${matchingRow.ratePerKg.toFixed(2)}/kg × ${W} kg${weightNote}`,
+        key: "fuel",
+        label: "DPH / Fuel Surcharge",
+        amount: fuel,
+        note: `${matchingRow.fuelPercent}% of freight`,
       });
+    }
 
-      if (matchingRow.fuelPercent > 0) {
-        fuel = Number(((freight * matchingRow.fuelPercent) / 100).toFixed(2));
-        lineItems.push({
-          key: "fuel",
-          label: "DPH / Fuel Surcharge",
-          amount: fuel,
-          note: `${matchingRow.fuelPercent}% of freight`,
-        });
-      }
-
-      if (matchingRow.cnCharge > 0) {
-        cn = matchingRow.cnCharge;
-        lineItems.push({
-          key: "cn",
-          label: "Consignment Note (CN)",
-          amount: cn,
-          note: `Docket documentation charge (light slab)`,
-        });
-      }
-    } else {
-      // Heavy slab (>250 kg) is all-inclusive: no fuel and no CN charge
+    if (matchingRow.cnCharge > 0) {
+      cn = matchingRow.cnCharge;
       lineItems.push({
-        key: "freight",
-        label: "Surface Freight (Heavy Slab)",
-        amount: freight,
-        note: `₹${matchingRow.ratePerKg.toFixed(2)}/kg × ${W} kg${weightNote} (all-inclusive)`,
+        key: "cn",
+        label: "Consignment Note (CN)",
+        amount: cn,
+        note: "Docket documentation charge",
       });
     }
   }
@@ -186,6 +191,24 @@ export function calculateOmDeliveryCost(
       amount: oda,
       note: odaRes.bandNote || `${odaDistanceKm} km`,
     });
+  } else {
+    // A warehouse OM treats as ODA: first ODA band (41–100 km), ₹1,380 up to 350 kg.
+    const odaList = config.odaWarehouses ?? DEFAULT_OM_CONFIG.odaWarehouses;
+    const matched = matchOmOdaWarehouse(input.warehouseName, odaList);
+    const isOdaWarehouse = input.odaWarehouse ?? Boolean(matched);
+    if (isOdaWarehouse) {
+      const odaRes = getOdaCharge(W, ODA_DISTANCE_BANDS[0].maxKm, options?.customOdaMatrix);
+      if (odaRes.error) {
+        return { success: false, error: odaRes.error };
+      }
+      oda = odaRes.amount;
+      lineItems.push({
+        key: "oda",
+        label: "ODA Delivery Surcharge",
+        amount: oda,
+        note: `ODA warehouse${matched ? ` (${matched})` : ""}, ${ODA_DISTANCE_BANDS[0].label} band`,
+      });
+    }
   }
 
   // 5. Step 4: Appointment Delivery
@@ -200,9 +223,11 @@ export function calculateOmDeliveryCost(
       label: "Appointment Delivery",
       amount: appointment,
       note:
-        W > config.appointmentThresholdKg
-          ? `₹${config.appointmentPerKgFee}/kg × ${W} kg`
-          : `Flat minimum ₹${config.appointmentMinFee.toLocaleString("en-IN")} up to ${config.appointmentThresholdKg} kg`,
+        !(config.appointmentPerKgFee > 0)
+          ? `Flat ₹${config.appointmentMinFee.toLocaleString("en-IN")} per docket`
+          : appointment > config.appointmentMinFee
+            ? `₹${config.appointmentPerKgFee}/kg × ${W} kg`
+            : `Flat minimum ₹${config.appointmentMinFee.toLocaleString("en-IN")}`,
     });
   }
 
@@ -229,9 +254,15 @@ export function calculateOmDeliveryCost(
     });
   }
 
-  // 7. Step 6: Totals & GST
+  // 7. Step 6: Hamali (optional loading / unloading labour, entered by the operator)
+  const hamali = typeof rawHamali === "number" && Number.isFinite(rawHamali) && rawHamali > 0 ? Number(rawHamali.toFixed(2)) : 0;
+  if (hamali > 0) {
+    lineItems.push({ key: "hamali", label: "Hamali (loading / unloading)", amount: hamali, note: "Entered by operator" });
+  }
+
+  // 8. Step 7: Totals & GST
   const subtotal = Number(
-    (freight + fuel + cn + oda + appointment + rov).toFixed(2)
+    (freight + fuel + cn + oda + appointment + rov + hamali).toFixed(2)
   );
   const gstAmount = Number(((subtotal * config.gstPercent) / 100).toFixed(2));
   const totalAmount = Number((subtotal + gstAmount).toFixed(2));
@@ -254,6 +285,7 @@ export function calculateOmDeliveryCost(
     oda,
     appointment,
     rov,
+    hamali,
     lineItems,
     subtotal,
     gstPercent: config.gstPercent,

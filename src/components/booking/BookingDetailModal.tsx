@@ -43,6 +43,8 @@ import {
   OmDeliveryInput,
   OmDeliveryResult,
   calculateOmDeliveryCost,
+  DEFAULT_OM_CONFIG,
+  matchOmOdaWarehouse,
 } from "@/modules/pricing/om-logistics";
 import {
   compareShippingCarriers,
@@ -92,6 +94,10 @@ export function BookingDetailModal({
   const [appointmentDelivery, setAppointmentDelivery] = useState<boolean>(true);
   const [rovCover, setRovCover] = useState<"none" | "shipper" | "carrier">("shipper");
   const [invoiceValue, setInvoiceValue] = useState<number>(0);
+  // Optional hamali (loading / unloading labour, ₹) added to the OM bill.
+  const [hamali, setHamali] = useState<number>(0);
+  // ODA warehouse: null = follow the preset list (auto), true/false = operator's choice.
+  const [odaWarehouseChoice, setOdaWarehouseChoice] = useState<boolean | null>(null);
   // Where the invoice value came from: the uploaded tax invoice (read-only) or nothing yet.
   const [invoiceSource, setInvoiceSource] = useState<{ number: string | null; fileName: string | null } | null>(null);
   const [invoiceUploading, setInvoiceUploading] = useState(false);
@@ -120,6 +126,8 @@ export function BookingDetailModal({
     setInvoiceValue(Number(Number(initial.invoiceValue || 0).toFixed(2)));
     setInvoiceSource(getOrderInvoiceSource(order));
     setInvoiceProblem(null);
+    setHamali(0);
+    setOdaWarehouseChoice(null);
   }, [order, isOpen]);
 
   // A tax invoice uploaded in the main app is stored only as a document: ask the server to read
@@ -165,6 +173,14 @@ export function BookingDetailModal({
   }, [isOpen]);
 
   const stateMissing = !state;
+  // Warehouses OM treats as ODA (Shipping Presets → OM config): ticked automatically.
+  const odaWarehouseMatch = matchOmOdaWarehouse(
+    order?.warehouseName,
+    presets?.omConfig?.odaWarehouses ?? DEFAULT_OM_CONFIG.odaWarehouses
+  );
+  const odaWarehouse = odaWarehouseChoice ?? Boolean(odaWarehouseMatch);
+  const apptFee = presets?.omConfig?.appointmentMinFee ?? DEFAULT_OM_CONFIG.appointmentMinFee;
+  const apptPerKg = presets?.omConfig?.appointmentPerKgFee ?? DEFAULT_OM_CONFIG.appointmentPerKgFee;
   // Totals for the header strip and volumetric weight (carriers that bill it, e.g. Delhivery).
   const cartons = useMemo(() => summarizeCartons(order), [order]);
 
@@ -179,6 +195,9 @@ export function BookingDetailModal({
       rovCover,
       invoiceValue: Number(Number(invoiceValue).toFixed(2)) || 0,
       volumeCbm: cartons.totalCbm,
+      warehouseName: order?.warehouseName ?? null,
+      odaWarehouse,
+      hamali: Number(Number(hamali).toFixed(2)) || 0,
     };
     return compareShippingCarriers(input, {
       channel: order?.channel,
@@ -192,7 +211,7 @@ export function BookingDetailModal({
           }
         : {}),
     });
-  }, [state, weightKg, odaDistanceKm, appointmentDelivery, rovCover, invoiceValue, order?.channel, presets, cartons.totalCbm]);
+  }, [state, weightKg, odaDistanceKm, appointmentDelivery, rovCover, invoiceValue, order?.channel, order?.warehouseName, odaWarehouse, hamali, presets, cartons.totalCbm]);
 
   if (!isOpen || !order) return null;
 
@@ -486,8 +505,40 @@ export function BookingDetailModal({
                   className="w-4 h-4 text-violet-600 rounded border-slate-300 focus:ring-violet-500"
                 />
                 <span className="font-medium text-slate-800">Appointment-based delivery</span>
-                <span className="ui-muted">Standard for warehouses · OM adds ₹1,000 min (₹1/kg above 1,000 kg)</span>
+                <span className="ui-muted">
+                  Standard for warehouses · OM adds ₹{apptFee.toLocaleString("en-IN")}
+                  {apptPerKg > 0 ? ` min (₹${apptPerKg}/kg when higher)` : " flat"}
+                </span>
               </label>
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <label className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={odaWarehouse}
+                    onChange={(e) => setOdaWarehouseChoice(e.target.checked)}
+                    className="w-4 h-4 text-violet-600 rounded border-slate-300 focus:ring-violet-500"
+                  />
+                  <span className="font-medium text-slate-800">ODA warehouse</span>
+                  <span className="ui-muted">
+                    {odaWarehouseMatch
+                      ? `${odaWarehouseMatch} is on OM's ODA list · ₹1,380 up to 350 kg`
+                      : "OM adds ₹1,380 up to 350 kg (first ODA band)"}
+                  </span>
+                </label>
+                <label className="inline-flex items-center gap-2 text-sm">
+                  <span className="font-medium text-slate-800">Hamali (₹)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="10"
+                    value={hamali || ""}
+                    onChange={(e) => setHamali(Math.max(0, parseFloat(e.target.value) || 0))}
+                    placeholder="Optional"
+                    title="Loading / unloading labour charge, added to the OM bill before GST"
+                    className="ui-input w-28 tabular-nums"
+                  />
+                </label>
+              </div>
             </div>
           </section>
 
@@ -674,6 +725,7 @@ export function BookingDetailModal({
       <OmWhatsAppBookingModal
         order={order}
         isOpen={whatsAppModalOpen}
+        defaultInvoiceValue={Number(Number(invoiceValue).toFixed(2)) || 0}
         onClose={() => setWhatsAppModalOpen(false)}
         onOrderUpdated={() => {
           onOrderUpdated();

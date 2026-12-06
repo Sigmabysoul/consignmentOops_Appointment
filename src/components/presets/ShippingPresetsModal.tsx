@@ -99,7 +99,7 @@ export function ShippingPresetsModal({
     try {
       const payload: Partial<UnifiedShippingPresets> = {
         omRateCard,
-        omConfig,
+        omConfig: { ...omConfig, odaWarehouses: (omConfig.odaWarehouses ?? []).map((l) => l.trim()).filter(Boolean) },
         carrierPresets,
         stateZoneMap,
         odaMatrix,
@@ -458,9 +458,9 @@ export function ShippingPresetsModal({
                       </label>
                       <input
                         type="number"
-                        step="0.1"
+                        step="any"
                         min="0"
-                        value={omConfig.volumetricKgPerCft ?? 10.2}
+                        value={omConfig.volumetricKgPerCft ?? 6.2926}
                         onChange={(e) =>
                           setOmConfig({ ...omConfig, volumetricKgPerCft: parseFloat(e.target.value) || 0 })
                         }
@@ -468,7 +468,7 @@ export function ShippingPresetsModal({
                       />
                       <span className="ui-muted mt-1 block">
                         OM bills the higher of actual weight and carton volume × this (1 CBM ≈{" "}
-                        {Math.round(((omConfig.volumetricKgPerCft ?? 10.2) / 0.028316846592) * 10) / 10} kg). 0 = actual weight only.
+                        {Math.round(((omConfig.volumetricKgPerCft ?? 6.2926) / 0.028316846592) * 10) / 10} kg). 6.2926 = the sheet's L×B×H cm ÷ 4500. 0 = actual weight only.
                       </span>
                     </div>
 
@@ -491,7 +491,7 @@ export function ShippingPresetsModal({
 
                     <div>
                       <label className="ui-label">
-                        Appointment Min Charge (₹)
+                        Appointment charge (₹)
                       </label>
                       <input
                         type="number"
@@ -505,7 +505,7 @@ export function ShippingPresetsModal({
                         className="ui-input tabular-nums"
                       />
                       <span className="ui-muted mt-1 block">
-                        Base minimum applied up to threshold weight
+                        Flat fee per docket (₹750). With a per-kg rate below, the higher of the two.
                       </span>
                     </div>
 
@@ -525,7 +525,35 @@ export function ShippingPresetsModal({
                         className="ui-input tabular-nums"
                       />
                       <span className="ui-muted mt-1 block">
-                        Applied when weight exceeds threshold
+                        0 = flat appointment charge only
+                      </span>
+                    </div>
+
+                    <div className="col-span-2">
+                      <label className="ui-label">
+                        ODA warehouses (one per line)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={(omConfig.odaWarehouses ?? []).join("\n")}
+                        onChange={(e) =>
+                          setOmConfig({
+                            ...omConfig,
+                            odaWarehouses: e.target.value.split("\n").map((l) => l.trimStart()),
+                          })
+                        }
+                        onBlur={() =>
+                          setOmConfig({
+                            ...omConfig,
+                            odaWarehouses: (omConfig.odaWarehouses ?? []).map((l) => l.trim()).filter(Boolean),
+                          })
+                        }
+                        placeholder="Jaipur J4"
+                        className="ui-input"
+                      />
+                      <span className="ui-muted mt-1 block">
+                        Warehouses OM treats as ODA. An order going to one gets the ODA charge automatically
+                        (first band: ₹1,380 up to 350 kg). Matched against the warehouse name, whole words.
                       </span>
                     </div>
 

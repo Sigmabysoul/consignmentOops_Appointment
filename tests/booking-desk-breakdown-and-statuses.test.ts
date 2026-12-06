@@ -6,13 +6,13 @@ import { getFulfilmentStatus, getOrderStatus, getPrintingStatus } from "../src/l
 const sum = (ns: number[]) => Number(ns.reduce((a, b) => a + b, 0).toFixed(2));
 
 describe("Booking Desk cost breakdown", () => {
-  test("OM light slab: applied lines add up to the subtotal; unused charges are listed but not applied", () => {
+  test("OM: applied lines add up to the subtotal; unused charges are listed but not applied", () => {
     const res = compareShippingCarriers(
       { state: "Uttar Pradesh", weightKg: 158.81, mode: "surface", appointmentDelivery: true, odaDistanceKm: 0, rovCover: "none" },
       { channel: "BLINKIT_STO" }
     );
     const om = res.carriers.find((c) => c.isOmLogistics)!;
-    assert.deepStrictEqual(om.chargeLines.map((l) => l.key), ["freight", "fuel", "cn", "oda", "appointment", "rov"]);
+    assert.deepStrictEqual(om.chargeLines.map((l) => l.key), ["freight", "fuel", "cn", "oda", "appointment", "rov", "hamali"]);
     const applied = om.chargeLines.filter((l) => l.applied);
     assert.deepStrictEqual(applied.map((l) => l.key), ["freight", "fuel", "cn", "appointment"]);
     assert.strictEqual(sum(applied.map((l) => l.amount)), om.subtotal);
@@ -24,13 +24,25 @@ describe("Booking Desk cost breakdown", () => {
     assert.strictEqual(oda.amount, 0);
   });
 
-  test("OM heavy slab: fuel and CN shown as included in the rate", () => {
+  test("OM above 250 kg: fuel and CN still applied (one rate for every weight)", () => {
     const res = compareShippingCarriers({ state: "Maharashtra", weightKg: 400, mode: "surface", appointmentDelivery: false });
     const om = res.carriers.find((c) => c.isOmLogistics)!;
-    const fuel = om.chargeLines.find((l) => l.key === "fuel")!;
-    assert.strictEqual(fuel.applied, false);
-    assert.match(fuel.basis, /heavy-slab/);
+    assert.strictEqual(om.chargeLines.find((l) => l.key === "fuel")!.applied, true);
+    assert.strictEqual(om.chargeLines.find((l) => l.key === "cn")!.applied, true);
     assert.match(om.chargeLines.find((l) => l.key === "appointment")!.basis, /not selected/);
+  });
+
+  test("OM: ODA warehouse and hamali show as applied lines and add up to the subtotal", () => {
+    const res = compareShippingCarriers(
+      { state: "Rajasthan", weightKg: 120, mode: "surface", appointmentDelivery: true, warehouseName: "Jaipur J4", hamali: 250 },
+      { channel: "BLINKIT_STO" }
+    );
+    const om = res.carriers.find((c) => c.isOmLogistics)!;
+    const applied = om.chargeLines.filter((l) => l.applied);
+    assert.deepStrictEqual(applied.map((l) => l.key), ["freight", "fuel", "cn", "oda", "appointment", "hamali"]);
+    assert.strictEqual(om.chargeLines.find((l) => l.key === "oda")!.amount, 1380);
+    assert.strictEqual(om.breakdown.hamali, 250);
+    assert.strictEqual(sum(applied.map((l) => l.amount)), om.subtotal);
   });
 
   test("Partner rate card: every line has 2-decimal amounts and applied lines add up to the subtotal", () => {
