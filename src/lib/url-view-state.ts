@@ -4,12 +4,15 @@
  * The address bar carries the desk, platform, quick date filter and the open order drawer, so a
  * reload keeps the screen and the link can be sent to a colleague:
  *   /?view=appointment&channel=BLINKIT_STO&date=today&order=<orderId>
+ * "/" alone is the Dashboard; every desk has its own ?view= (old ?view=booking links still work).
  *
  * Pure helpers only (no React, no window) so they can be unit tested.
  */
 import type { ActiveView, AppointmentSubview, QuickDatePreset } from "@/lib/types";
 
-export const URL_VIEWS: readonly ActiveView[] = ["upcoming", "booking", "appointment", "kanban", "timeline"];
+export const URL_VIEWS: readonly ActiveView[] = ["dashboard", "upcoming", "booking", "appointment", "kanban", "timeline"];
+/** The screen "/" opens on (the panel's home page). */
+export const DEFAULT_VIEW: ActiveView = "dashboard";
 export const URL_DATES: readonly QuickDatePreset[] = ["all", "yesterday", "today", "tomorrow", "this_week", "overdue", "unplanned"];
 export const URL_APPT_VIEWS: readonly AppointmentSubview[] = ["no_slip", "booked", "pod_pending"];
 
@@ -43,11 +46,11 @@ export function parseUrlViewState(search: string | URLSearchParams | null | unde
   return state;
 }
 
-/** Query string for a screen; unrelated params are kept, defaults (booking / ALL / all) left out. */
+/** Query string for a screen; unrelated params are kept, defaults (dashboard / ALL / all) left out. */
 export function buildUrlViewSearch(state: UrlViewState, currentSearch = ""): string {
   const params = new URLSearchParams(currentSearch);
   for (const key of ["view", "channel", "date", "appt", "order"]) params.delete(key);
-  if (state.view && state.view !== "booking") params.set("view", state.view);
+  if (state.view && state.view !== DEFAULT_VIEW) params.set("view", state.view);
   if (state.channel && state.channel !== "ALL") params.set("channel", state.channel);
   if (state.date && state.date !== "all") params.set("date", state.date);
   if (state.appt && state.appt !== "no_slip" && state.view === "appointment") params.set("appt", state.appt);
@@ -59,7 +62,7 @@ export function buildUrlViewSearch(state: UrlViewState, currentSearch = ""): str
 /** Desk / platform changes add a history entry; date filter and drawer changes only replace it. */
 export function isNavigationChange(prev: UrlViewState, next: UrlViewState): boolean {
   return (
-    (prev.view || "booking") !== (next.view || "booking") ||
+    (prev.view || DEFAULT_VIEW) !== (next.view || DEFAULT_VIEW) ||
     (prev.channel || "ALL") !== (next.channel || "ALL") ||
     (prev.appt || "no_slip") !== (next.appt || "no_slip")
   );

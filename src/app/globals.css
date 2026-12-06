@@ -3,85 +3,81 @@
 @tailwind utilities;
 
 :root {
-  --background: #e9edf5;
-  --foreground: #0f172a;
+  --background: #f5f6f8;
+  --foreground: #1f222e;
+  --sidebar: #1f222e;
+  --sidebar-active: #374151;
+  --accent: #ed1b36;
 }
 
 body {
   background-color: var(--background);
-  /* Soft tinted wash instead of flat white: matches the Consignment app's coloured feel */
-  background-image:
-    radial-gradient(1200px 500px at 0% 0%, rgba(99, 102, 241, 0.10), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, rgba(236, 72, 153, 0.06), transparent 60%),
-    linear-gradient(180deg, #eef1f8 0%, #e6eaf2 100%);
-  background-attachment: fixed;
   color: var(--foreground);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  font-feature-settings: "cv11", "ss01";
+  font-family: "Noto Sans", Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
 /* ==========================================================================
-   WorkHub design system (App 2). One set of parts for every screen:
-   surfaces, buttons, fields, labels, chips, segmented controls, tables.
-   Colour: tinted slate neutrals, an indigo/violet accent and the Consignment app's dark sheet header;
-   status colours come from StatusBadge / ChannelBadge, channel colours from the header gradient.
+   WorkHub design system (App 2): Delhivery One–style operations panel.
+   Dark ink sidebar (components/shell), white surfaces with soft #e6e6e6 borders, black primary
+   actions, outlined ink secondary actions, light table headers and a red accent (brand-500) for
+   active / attention states. `violet` / `indigo` map to the ink scale (tailwind.config.js).
    ========================================================================== */
 @layer components {
-  /* Clear row separation: a dark divider between orders, a faint neutral zebra; hover still wins */
-  .ui-table tbody tr.ui-tr:nth-child(even) { background-color: rgba(248, 250, 252, 0.9); }
-  .ui-table tbody tr.ui-tr:hover { background-color: rgba(238, 242, 255, 0.9); }
+  /* Rows: faint zebra, soft hover */
+  .ui-table tbody tr.ui-tr:nth-child(even) { background-color: #fafbfc; }
+  .ui-table tbody tr.ui-tr:hover { background-color: #f4f5f8; }
   .ui-table tbody tr.ui-tr:last-child > .ui-td { border-bottom-width: 0; }
 
   /* Surfaces */
-  .ui-page { @apply mx-auto w-full max-w-[1600px] px-4 sm:px-6 lg:px-8; }
-  .ui-card { @apply rounded-xl border border-slate-300 bg-white shadow-sm; }
-  .ui-card-header { @apply flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3; }
-  .ui-card-title { @apply flex items-center gap-2 text-sm font-semibold text-slate-900; }
+  .ui-page { @apply mx-auto w-full max-w-[1680px] px-4 sm:px-5 lg:px-6; }
+  .ui-card { @apply rounded-xl border border-surface-line bg-white shadow-card; }
+  .ui-card-header { @apply flex items-center justify-between gap-3 border-b border-surface-line bg-white px-4 py-3; }
+  .ui-card-title { @apply flex items-center gap-2 text-[15px] font-semibold text-[#2b2b2b]; }
   .ui-card-body { @apply p-4; }
-  .ui-subtle { @apply rounded-lg border border-indigo-100 bg-indigo-50/50; }
+  .ui-subtle { @apply rounded-lg border border-ink-100 bg-ink-50; }
 
   /* Text */
-  .ui-label { @apply mb-1 block text-xs font-medium text-slate-600; }
-  .ui-eyebrow { @apply text-[11px] font-semibold uppercase tracking-wide text-indigo-500; }
-  .ui-muted { @apply text-xs text-slate-500; }
+  .ui-label { @apply mb-1 block text-xs font-medium text-[#454545]; }
+  .ui-eyebrow { @apply text-[11px] font-semibold uppercase tracking-wide text-ink-500; }
+  .ui-muted { @apply text-xs text-[#737373]; }
   .ui-mono { @apply font-mono tabular-nums; }
 
-  /* Buttons */
-  .ui-btn { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-40; }
-  .ui-btn-primary { @apply ui-btn bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-indigo-500/20 hover:from-violet-700 hover:to-indigo-700; }
-  .ui-btn-secondary { @apply ui-btn border border-slate-300 bg-white text-slate-700 shadow-sm hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800; }
-  .ui-btn-ghost { @apply ui-btn text-slate-600 hover:bg-slate-100 hover:text-slate-900; }
-  .ui-btn-danger { @apply ui-btn border border-rose-200 bg-white text-rose-700 hover:bg-rose-50; }
-  .ui-btn-success { @apply ui-btn bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/20 hover:from-emerald-700 hover:to-teal-700; }
+  /* Buttons: black primary, outlined ink secondary (4–6px radius like the reference panel) */
+  .ui-btn { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ink-400 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-40; }
+  .ui-btn-primary { @apply ui-btn bg-[#0d0d0d] text-[#f2f2f2] hover:bg-[#2b2b2b]; }
+  .ui-btn-secondary { @apply ui-btn border border-ink-500 bg-white text-ink-800 hover:bg-ink-50; }
+  .ui-btn-ghost { @apply ui-btn text-ink-700 hover:bg-ink-50 hover:text-ink-950; }
+  .ui-btn-danger { @apply ui-btn border border-brand-200 bg-white text-brand-700 hover:bg-brand-50; }
+  .ui-btn-success { @apply ui-btn bg-emerald-600 text-white hover:bg-emerald-700; }
+  .ui-btn-accent { @apply ui-btn bg-brand-500 text-white hover:bg-brand-600; }
   .ui-btn-sm { @apply px-2 py-1 text-[11px]; }
-  .ui-icon-btn { @apply inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40; }
+  .ui-icon-btn { @apply inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-ink-600 transition hover:bg-ink-50 hover:text-ink-950 disabled:opacity-40; }
 
   /* Fields */
-  .ui-input { @apply w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 disabled:bg-slate-50 disabled:text-slate-500; }
+  .ui-input { @apply w-full rounded-md border border-surface-line bg-white px-2.5 py-1.5 text-sm text-[#121212] placeholder:text-[#a3a3a3] transition focus:border-ink-500 focus:outline-none focus:ring-2 focus:ring-ink-200 disabled:bg-[#fafafa] disabled:text-[#737373]; }
   .ui-select { @apply ui-input cursor-pointer pr-8; }
 
-  /* Chips and segmented controls (filters only; status badges stay read-only) */
-  .ui-chip { @apply inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600; }
-  .ui-segment { @apply inline-flex items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-200/70 p-0.5; }
-  .ui-segment-item { @apply inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:text-slate-900; }
-  .ui-segment-item-active { @apply bg-white text-indigo-700 shadow-sm; }
-  .ui-count { @apply inline-flex min-w-[1.25rem] items-center justify-center rounded-full bg-slate-200/80 px-1.5 text-[10px] font-semibold tabular-nums text-slate-700; }
+  /* Chips, segmented controls, counts */
+  .ui-chip { @apply inline-flex items-center gap-1 rounded-full border border-surface-line bg-white px-2 py-0.5 text-[11px] font-medium text-ink-700; }
+  .ui-segment { @apply inline-flex items-center gap-0.5 rounded-lg border border-surface-line bg-[#f2f3f5] p-0.5; }
+  .ui-segment-item { @apply inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium text-[#545454] transition hover:text-[#121212]; }
+  .ui-segment-item-active { @apply bg-white text-[#121212] shadow-sm ring-1 ring-surface-line; }
+  .ui-count { @apply inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-[#eff1f5] px-1.5 text-[10px] font-medium tabular-nums text-ink-800; }
+  .ui-count-alert { @apply inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-brand-500 px-1.5 text-[10px] font-medium tabular-nums text-white; }
 
-  /* Tables */
+  /* Tables: light header like the reference panel */
   .ui-table { @apply w-full border-separate border-spacing-0 text-sm; }
-  /* Dark gradient header like the Consignment app's sheet */
-  .ui-th { @apply sticky top-0 z-10 border-b-2 border-r border-b-indigo-900/70 border-r-slate-800 bg-slate-900 px-3 py-2.5 text-left text-[11px] font-bold uppercase tracking-wide text-slate-200; }
-  .ui-th:last-child { @apply border-r-0; }
+  .ui-th { @apply sticky top-0 z-10 border-b border-surface-line bg-surface-head px-3 py-2.5 text-left text-[12px] font-semibold text-[#2b2b2b]; }
   .ui-td { @apply border-b border-slate-400/80 px-3 py-3 align-top; }
-  .ui-tr { @apply transition-colors hover:bg-indigo-50/60; }
+  .ui-tr { @apply transition-colors; }
 
   /* Overlays */
-  .ui-overlay { @apply fixed inset-0 bg-slate-900/40 backdrop-blur-[2px]; }
-  .ui-dialog { @apply relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl; }
-  .ui-dialog-header { @apply flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-4; }
-  .ui-dialog-footer { @apply flex shrink-0 items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3; }
-  .ui-empty { @apply flex flex-col items-center justify-center gap-2 px-6 py-16 text-center text-sm text-slate-500; }
+  .ui-overlay { @apply fixed inset-0 bg-[#1f222e]/40 backdrop-blur-[1px]; }
+  .ui-dialog { @apply relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-xl border border-surface-line bg-white text-[#2b2b2b] shadow-pop; }
+  .ui-dialog-header { @apply flex shrink-0 items-center justify-between gap-3 border-b border-surface-line bg-white px-5 py-4; }
+  .ui-dialog-footer { @apply flex shrink-0 items-center justify-between gap-3 border-t border-surface-line bg-[#fafafa] px-5 py-3; }
+  .ui-empty { @apply flex flex-col items-center justify-center gap-2 px-6 py-16 text-center text-sm text-[#737373]; }
 }
 
 /* ==========================================================================

@@ -1,9 +1,13 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { parseUrlViewState, buildUrlViewSearch, isNavigationChange, type UrlViewState } from "@/lib/url-view-state";
+import { parseUrlViewState, buildUrlViewSearch, isNavigationChange, DEFAULT_VIEW, type UrlViewState } from "@/lib/url-view-state";
 import { useRouter } from "next/navigation";
-import { AppHeader } from "@/components/layout/AppHeader";
+import { AppShell } from "@/components/shell/AppShell";
+import { PageHeader } from "@/components/shell/PageHeader";
+import { StatusRail, type RailItem } from "@/components/shell/StatusRail";
+import type { NavTarget } from "@/components/shell/nav-config";
+import { DashboardView } from "@/components/dashboard/DashboardView";
 import { BookingView } from "@/components/booking/BookingView";
 import { AppointmentView } from "@/components/appointment/AppointmentView";
 import { UpcomingView } from "@/components/upcoming/UpcomingView";
@@ -14,7 +18,7 @@ import { OrderDetailsDrawer, type DrawerFocus } from "@/components/drawer/OrderD
 import { FilterToolbar } from "@/components/toolbar/FilterToolbar";
 import { ShippingPresetsModal } from "@/components/presets/ShippingPresetsModal";
 import { useToast } from "@/components/ui/Toast";
-import { Lock, X } from "lucide-react";
+import { CalendarCheck2, GanttChartSquare, Hourglass, Kanban, Lock, RefreshCw, Sliders, Truck, X } from "lucide-react";
 import {
   SessionUser,
   AppointmentOrder,
@@ -32,8 +36,8 @@ export default function AppointmentDashboard() {
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
 
-  // View Mode: 1. Booking, 2. Appointment, 3. Kanban
-  const [activeView, setActiveView] = useState<ActiveView>("booking");
+  // Page shown on "/": the dashboard, or one of the desks (?view=…)
+  const [activeView, setActiveView] = useState<ActiveView>(DEFAULT_VIEW);
   // Appointment desk list: picked up with no appointment slip (default) / slip on file
   const [apptView, setApptView] = useState<AppointmentSubview>("no_slip");
 
@@ -85,6 +89,9 @@ export default function AppointmentDashboard() {
     setSelectedDrawerOrder(order);
   }, []);
 
+  // Shipping Rate Presets Modal State
+  const [isPresetsModalOpen, setIsPresetsModalOpen] = useState(false);
+
   // ── Shareable URL state (?view=&channel=&date=&order=) ──
   // Read once on mount so a reload keeps the desk, platform, date filter and open drawer, and
   // a link sent to a colleague opens the same screen.
@@ -100,10 +107,16 @@ export default function AppointmentDashboard() {
     if (s.date) setQuickDate(s.date);
     if (s.appt) setApptView(s.appt);
     pendingUrlOrderRef.current = s.order ?? null;
+    // "/?presets=1" (sidebar / Quick actions on other pages) opens the rate presets window
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("presets") === "1") {
+      setIsPresetsModalOpen(true);
+      params.delete("presets");
+      const qs = params.toString();
+      window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`);
+    }
   }, []);
 
-  // Shipping Rate Presets Modal State
-  const [isPresetsModalOpen, setIsPresetsModalOpen] = useState(false);
 
   // Private Personal Note Quick Editor Modal State
   const [activeNoteModal, setActiveNoteModal] = useState<{
@@ -139,10 +152,10 @@ export default function AppointmentDashboard() {
     }
   };
 
-  // Global Keyboard Shortcuts (Alt+1 to Alt+3 for view switching)
+  // Global Keyboard Shortcuts (Alt+1 … Alt+6: Dashboard, Upcoming, Ready to pickup, Appointments, Kanban, Timeline)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const order: ActiveView[] = ["upcoming", "booking", "appointment", "kanban", "timeline"];
+      const order: ActiveView[] = ["dashboard", "upcoming", "booking", "appointment", "kanban", "timeline"];
       const idx = e.altKey ? Number(e.key) - 1 : -1;
       if (idx >= 0 && idx < order.length) {
         e.preventDefault();
@@ -212,7 +225,7 @@ export default function AppointmentDashboard() {
     const onPopState = () => {
       const s = parseUrlViewState(window.location.search);
       applyingPopStateRef.current = true;
-      setActiveView(s.view ?? "booking");
+      setActiveView(s.view ?? DEFAULT_VIEW);
       setPage(1);
       setSelectedChannel(s.channel ?? "ALL");
       setQuickDate(s.date ?? "all");
@@ -237,6 +250,11 @@ export default function AppointmentDashboard() {
   }, [currentUser]);
 
   // 3. Fetch Dashboard Stats (Includes channel counts & warehouses)
+  // Senior logistics manager: pending junior changes (sidebar, bell, dashboard), refreshed with the stats
+  const [pendingApprovals, setPendingApprovals] = useState<number | null>(null);
+  const isSeniorRef = useRef(false);
+  isSeniorRef.current = Boolean(currentUser?.globalPermissions?.includes("logistics.senior"));
+
   // Speed: one stats request at a time; a newer call is skipped while one is still running
   const statsInFlight = useRef(false);
   const statsQueued = useRef(false);
@@ -254,6 +272,10 @@ export default function AppointmentDashboard() {
         if (data.stats) {
           setStats(data.stats);
         }
+      })
+      .then(() => (isSeniorRef.current ? fetch("/api/approvals/summary").then((r) => (r.ok ? r.json() : null)) : null))
+      .then((data) => {
+        if (data && typeof data.pending === "number") setPendingApprovals(data.pending);
       })
       .catch(() => {})
       .finally(() => {
@@ -300,6 +322,14 @@ export default function AppointmentDashboard() {
   const ordersAbort = useRef<AbortController | null>(null);
   const fetchOrders = useCallback((isBackground = false) => {
     if (!currentUser) return;
+    // The dashboard only needs the counts (stats), never an order list
+    if (activeView === "dashboard") {
+      ordersAbort.current?.abort();
+      ordersAbort.current = null;
+      setIsLoadingOrders(false);
+      setIsRefreshing(false);
+      return;
+    }
     if (isBackground && ordersAbort.current) return;
     ordersAbort.current?.abort();
     const controller = new AbortController();
@@ -475,6 +505,17 @@ export default function AppointmentDashboard() {
     setQuickDate((q) => (cfg.pills.some((p) => p.id === q) ? q : "all"));
   }, [activeView, apptView]);
 
+  // Sidebar / dashboard navigation to a desk (and its list / quick date) without a reload
+  const navigateTo = useCallback((t: NavTarget) => {
+    if (!t.view) return;
+    setActiveView(t.view);
+    if (t.appt) setApptView(t.appt);
+    else if (t.view === "appointment") setApptView("no_slip");
+    setQuickDate(t.date || "all");
+    setPage(1);
+    window.scrollTo({ top: 0 });
+  }, []);
+
   const handleResetFilters = () => {
     setSearchTerm("");
     setSelectedChannel("ALL");
@@ -493,9 +534,9 @@ export default function AppointmentDashboard() {
 
   if (isAuthLoading) {
     return (
-      <div className="min-h-screen bg-[#f6f7f9] flex items-center justify-center">
+      <div className="min-h-screen bg-surface-page flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <span className="w-6 h-6 border-2 border-violet-600 border-t-transparent rounded-full animate-spin" />
+          <span className="w-6 h-6 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
           <span className="text-xs font-medium text-slate-500">
             Loading Logistics WorkHub…
           </span>
@@ -506,205 +547,281 @@ export default function AppointmentDashboard() {
 
   if (!currentUser) return null;
 
+  const DESK_META: Record<Exclude<ActiveView, "dashboard">, { icon: React.ComponentType<{ className?: string }>; title: string; description: string }> = {
+    upcoming: { icon: Hourglass, title: "Upcoming orders", description: "New and In Processing orders not fully packed yet: the pickups to plan for" },
+    booking: { icon: Truck, title: "Ready to pickup", description: "Fully packed orders: book the truck and set the planned pickup date" },
+    appointment: { icon: CalendarCheck2, title: "Appointments", description: "Picked-up orders: book the delivery appointment, then mark delivered with the POD" },
+    kanban: { icon: Kanban, title: "Kanban board", description: "Every open order by stage: what is remaining and what has gone" },
+    timeline: { icon: GanttChartSquare, title: "Timeline", description: "Open orders on a schedule (up to 100)" },
+  };
+
+  // The status list on the left of a desk (reference panel: "Pending AWB · Ready to ship · …")
+  const rail: { title: string; items: RailItem[]; active: string; onSelect: (key: string) => void; footer?: string } | null =
+    activeView === "booking"
+      ? {
+          title: "Pickup status",
+          active: quickDate,
+          onSelect: (k) => {
+            setQuickDate(k);
+            setPage(1);
+          },
+          items: [
+            { key: "all", label: "All packed", count: stats?.bookingCount },
+            { key: "unplanned", label: "Not booked yet", count: stats?.bookingUnplannedCount, alert: true, hint: "No planned pickup date yet" },
+            { key: "overdue", label: "Missed pickup", count: stats?.bookingMissedCount, alert: true, hint: "Planned day passed: reschedule" },
+            { key: "today", label: "Pickup today", count: stats?.bookingTodayCount },
+            { key: "tomorrow", label: "Pickup tomorrow", count: stats?.bookingTomorrowCount },
+          ],
+          footer: "By planned pickup date (set in this app only).",
+        }
+      : activeView === "appointment"
+      ? {
+          title: "Appointment status",
+          active: apptView,
+          onSelect: (k) => {
+            setApptView(k as AppointmentSubview);
+            setPage(1);
+          },
+          items: [
+            { key: "no_slip", label: "Picked up, no slip", count: stats?.appointmentNoSlipCount, alert: true, hint: "In transit without an appointment slip" },
+            { key: "booked", label: "Appointment booked", count: stats?.appointmentBookedCount },
+            { key: "pod_pending", label: "POD pending", count: stats?.appointmentPodPendingCount, alert: true, hint: "Delivered, POD still to upload" },
+          ],
+          footer: "Uploading the appointment slip moves an order to Appointment booked.",
+        }
+      : activeView === "upcoming"
+      ? {
+          title: "By created date",
+          active: quickDate,
+          onSelect: (k) => {
+            setQuickDate(k);
+            setPage(1);
+          },
+          items: getDeskDateConfig("upcoming").pills.map((p) => ({
+            key: p.id,
+            label: p.label,
+            count: p.id === "all" ? stats?.upcomingCount : undefined,
+          })),
+        }
+      : null;
+
+  const toolbar = (
+    <FilterToolbar
+      embedded
+      hideQuickDates={activeView === "booking" || activeView === "upcoming"}
+      searchTerm={searchTerm}
+      onSearchChange={(val) => {
+        setSearchTerm(val);
+        setPage(1);
+      }}
+      selectedCourier={selectedCourier}
+      onCourierChange={(cr) => {
+        setSelectedCourier(cr);
+        setPage(1);
+      }}
+      courierPresets={courierPresets}
+      selectedWarehouse={selectedWarehouse}
+      onWarehouseChange={(wh) => {
+        setSelectedWarehouse(wh);
+        setPage(1);
+      }}
+      warehouses={stats?.warehouses || []}
+      selectedStatus={selectedStatus}
+      onStatusChange={(st) => {
+        setSelectedStatus(st);
+        setPage(1);
+      }}
+      selectedDeliveryStatus={selectedDeliveryStatus}
+      onDeliveryStatusChange={(ds) => {
+        setSelectedDeliveryStatus(ds);
+        setPage(1);
+      }}
+      quickDate={quickDate}
+      onQuickDateChange={(qd) => {
+        setQuickDate(qd);
+        setPage(1);
+      }}
+      dateType={dateType}
+      onDateTypeChange={(dt) => {
+        setDateType(dt);
+        setPage(1);
+      }}
+      startDate={startDate}
+      onStartDateChange={(sd) => {
+        setStartDate(sd);
+        setPage(1);
+      }}
+      endDate={endDate}
+      onEndDateChange={(ed) => {
+        setEndDate(ed);
+        setPage(1);
+      }}
+      sortBy={sortBy}
+      sortDir={sortDir}
+      onSortChange={handleSortChange}
+      onSortDirToggle={handleSortDirToggle}
+      onResetFilters={handleResetFilters}
+      activeView={activeView}
+      appointmentSubview={apptView}
+    />
+  );
+
+  const meta = activeView === "dashboard" ? null : DESK_META[activeView];
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#f6f7f9]">
-      {/* ── Header: desks + channel filter ── */}
-      <AppHeader
-        user={currentUser}
-        activeView={activeView}
-        onSelectView={selectView}
-        selectedPlatform={selectedChannel}
-        onSelectPlatform={(platform) => {
-          setSelectedChannel(platform);
-          setPage(1);
-        }}
-        channelCounts={effectiveChannelCounts}
-        totalOrdersCount={effectiveTotalOrdersCount}
-        upcomingCount={stats?.upcomingCount}
-        bookingCount={stats?.bookingCount}
-        appointmentCount={stats?.appointmentCount}
-        onRefresh={handleRefresh}
-        isRefreshing={isRefreshing}
-        onOpenPresets={() => setIsPresetsModalOpen(true)}
-      />
-
-      {/* ── Main Workspace ── */}
-      <main className="ui-page flex-1 py-4 sm:py-5 flex flex-col gap-4">
-        {/* ── Universal Filter & Sorting Toolbar ── */}
-        <FilterToolbar
-            searchTerm={searchTerm}
-            onSearchChange={(val) => {
-              setSearchTerm(val);
-              setPage(1);
-            }}
-            selectedCourier={selectedCourier}
-            onCourierChange={(cr) => {
-              setSelectedCourier(cr);
-              setPage(1);
-            }}
-            courierPresets={courierPresets}
-            selectedWarehouse={selectedWarehouse}
-            onWarehouseChange={(wh) => {
-              setSelectedWarehouse(wh);
-              setPage(1);
-            }}
-            warehouses={stats?.warehouses || []}
-            selectedStatus={selectedStatus}
-            onStatusChange={(st) => {
-              setSelectedStatus(st);
-              setPage(1);
-            }}
-            selectedDeliveryStatus={selectedDeliveryStatus}
-            onDeliveryStatusChange={(ds) => {
-              setSelectedDeliveryStatus(ds);
-              setPage(1);
-            }}
-            quickDate={quickDate}
-            onQuickDateChange={(qd) => {
-              setQuickDate(qd);
-              setPage(1);
-            }}
-            dateType={dateType}
-            onDateTypeChange={(dt) => {
-              setDateType(dt);
-              setPage(1);
-            }}
-            startDate={startDate}
-            onStartDateChange={(sd) => {
-              setStartDate(sd);
-              setPage(1);
-            }}
-            endDate={endDate}
-            onEndDateChange={(ed) => {
-              setEndDate(ed);
-              setPage(1);
-            }}
-            sortBy={sortBy}
-            sortDir={sortDir}
-            onSortChange={handleSortChange}
-            onSortDirToggle={handleSortDirToggle}
-            onResetFilters={handleResetFilters}
-            activeView={activeView}
-            appointmentSubview={apptView}
-          />
-
-        {/* Upcoming: New / In Processing orders not fully packed yet (read-only forecast) */}
-        {activeView === "upcoming" && (
-          <div className="flex-1">
-            <UpcomingView
-              orders={orders}
-              isLoading={isLoadingOrders}
-              page={page}
-              totalOrders={totalOrders}
-              totalPages={totalPages}
-              onPageChange={setPage}
-              onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
-              onQuickNoteClick={(order) => setActiveNoteModal({ order, noteText: order.personalNote || "" })}
-            />
-          </div>
-        )}
-
-        {/* Ready to Pickup ("booking"): fully packed orders, book the truck + planned pickup date */}
-        {activeView === "booking" && (
-          <div className="flex-1">
-            <BookingView
-              orders={orders}
-              isLoading={isLoadingOrders}
-              courierPresets={courierPresets}
-              warehouses={stats?.warehouses || []}
-              page={page}
-              pageSize={pageSize}
-              totalOrders={totalOrders}
-              totalPages={totalPages}
-              onPageChange={setPage}
-              onOpenOrderDrawer={(order, focus) => openDrawer(order, focus)}
-              onOrderUpdated={handleRefresh}
-              onOpenPresets={() => setIsPresetsModalOpen(true)}
-              onQuickNoteClick={(order) =>
-                setActiveNoteModal({
-                  order,
-                  noteText: order.personalNote || "",
-                })
-              }
-              onSwitchToAppointment={(order) => {
-                selectView("appointment");
-                if (order) setSelectedDrawerOrder(order);
-              }}
-            />
-          </div>
-        )}
-
-        {/* Part 2: Appointment & CN Desk (Priority: CN & Appointment Date, Manual Status) */}
-        {activeView === "appointment" && (
-          <div className="flex-1">
-            <AppointmentView
-              orders={orders}
-              isLoading={isLoadingOrders}
-              courierPresets={courierPresets}
-              warehouses={stats?.warehouses || []}
-              page={page}
-              pageSize={pageSize}
-              totalOrders={totalOrders}
-              totalPages={totalPages}
-              onPageChange={setPage}
-              onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
-              onOrderUpdated={handleRefresh}
-              onOpenPresets={() => setIsPresetsModalOpen(true)}
-              onQuickNoteClick={(order) =>
-                setActiveNoteModal({
-                  order,
-                  noteText: order.personalNote || "",
-                })
-              }
-              subview={apptView}
-              onSubviewChange={(v) => {
-                setApptView(v);
-                setPage(1);
-              }}
-              noSlipCount={stats?.appointmentNoSlipCount}
-              bookedCount={stats?.appointmentBookedCount}
-              podPendingCount={stats?.appointmentPodPendingCount}
-            />
-          </div>
-        )}
-
-        {/* Part 3: Normal Kanban View (Gone vs Remaining) */}
-        {activeView === "kanban" && (
-          <div className="flex-1">
-            <KanbanView
-              orders={orders}
-              stageCounts={kanbanMeta?.counts}
-              columnLimit={kanbanMeta?.columnLimit}
-              isLoading={isLoadingOrders}
-              onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
-              onQuickNoteClick={(order) =>
-                setActiveNoteModal({
-                  order,
-                  noteText: order.personalNote || "",
-                })
-              }
-              onOrderUpdated={handleRefresh}
-            />
-          </div>
-        )}
-
-        {/* View 3: Schedule Timeline View */}
-        {activeView === "timeline" && (
-          <div className="flex-1">
-            <TimelineView
-              orders={orders}
-              isLoading={isLoadingOrders}
-              onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
-              onQuickNoteClick={(order) =>
-                setActiveNoteModal({
-                  order,
-                  noteText: order.personalNote || "",
-                })
+    <AppShell
+      user={currentUser}
+      location={{ path: "/", view: activeView, appt: apptView, date: quickDate }}
+      counts={{ ...(stats || {}), approvals: pendingApprovals }}
+      channel={selectedChannel}
+      channelCounts={effectiveChannelCounts}
+      totalCount={effectiveTotalOrdersCount}
+      onChannelChange={(platform) => {
+        setSelectedChannel(platform);
+        setPage(1);
+      }}
+      onNavigate={(t) => {
+        if (!t.view) return false;
+        navigateTo(t);
+        return true;
+      }}
+      onRefresh={handleRefresh}
+      isRefreshing={isRefreshing}
+      onOpenPresets={() => setIsPresetsModalOpen(true)}
+      onOpenOrder={(order) => openDrawer(order)}
+    >
+      {activeView === "dashboard" ? (
+        <DashboardView
+          user={currentUser}
+          stats={stats}
+          pendingApprovals={pendingApprovals}
+          onNavigate={navigateTo}
+          onSelectPlatform={(code) => {
+            setSelectedChannel(code);
+            navigateTo({ view: "booking" });
+          }}
+          onOpenPresets={() => setIsPresetsModalOpen(true)}
+        />
+      ) : (
+        <div className="ui-card overflow-hidden">
+          {meta && (
+            <PageHeader
+              icon={meta.icon}
+              title={meta.title}
+              description={meta.description}
+              actions={
+                <>
+                  <span className="hidden text-[12px] text-[#737373] sm:inline">
+                    {isLoadingOrders ? "Loading…" : `${totalOrders.toLocaleString("en-IN")} order${totalOrders === 1 ? "" : "s"}`}
+                  </span>
+                  {(activeView === "booking" || activeView === "appointment") && (
+                    <button type="button" onClick={() => setIsPresetsModalOpen(true)} className="ui-btn-secondary h-9 px-3 text-[13px]">
+                      <Sliders className="h-4 w-4" /> Rate presets
+                    </button>
+                  )}
+                  <button type="button" onClick={handleRefresh} disabled={isRefreshing} className="ui-btn-primary h-9 px-3 text-[13px]">
+                    <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} /> Refresh
+                  </button>
+                </>
               }
             />
+          )}
+          <div className="flex flex-col md:flex-row">
+            {rail && <StatusRail title={rail.title} items={rail.items} active={rail.active} onSelect={rail.onSelect} footer={rail.footer} />}
+            <div className="flex min-w-0 flex-1 flex-col gap-3 bg-[#fbfbfc] p-3">
+              {toolbar}
+
+              {/* Upcoming: New / In Processing orders not fully packed yet (read-only forecast) */}
+              {activeView === "upcoming" && (
+                <UpcomingView
+                  orders={orders}
+                  isLoading={isLoadingOrders}
+                  page={page}
+                  totalOrders={totalOrders}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                  onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
+                  onQuickNoteClick={(order) => setActiveNoteModal({ order, noteText: order.personalNote || "" })}
+                />
+              )}
+
+              {/* Ready to Pickup ("booking"): fully packed orders, book the truck + planned pickup date */}
+              {activeView === "booking" && (
+                <BookingView
+                  orders={orders}
+                  isLoading={isLoadingOrders}
+                  courierPresets={courierPresets}
+                  warehouses={stats?.warehouses || []}
+                  page={page}
+                  pageSize={pageSize}
+                  totalOrders={totalOrders}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                  onOpenOrderDrawer={(order, focus) => openDrawer(order, focus)}
+                  onOrderUpdated={handleRefresh}
+                  onOpenPresets={() => setIsPresetsModalOpen(true)}
+                  onQuickNoteClick={(order) => setActiveNoteModal({ order, noteText: order.personalNote || "" })}
+                  onSwitchToAppointment={(order) => {
+                    navigateTo({ view: "appointment" });
+                    if (order) setSelectedDrawerOrder(order);
+                  }}
+                />
+              )}
+
+              {/* Appointments: picked-up orders (no slip / booked / POD pending, chosen in the status list) */}
+              {activeView === "appointment" && (
+                <AppointmentView
+                  orders={orders}
+                  isLoading={isLoadingOrders}
+                  courierPresets={courierPresets}
+                  warehouses={stats?.warehouses || []}
+                  page={page}
+                  pageSize={pageSize}
+                  totalOrders={totalOrders}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                  onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
+                  onOrderUpdated={handleRefresh}
+                  onOpenPresets={() => setIsPresetsModalOpen(true)}
+                  onQuickNoteClick={(order) => setActiveNoteModal({ order, noteText: order.personalNote || "" })}
+                  subview={apptView}
+                  onSubviewChange={(v) => {
+                    setApptView(v);
+                    setPage(1);
+                  }}
+                  hideSubviewTabs
+                  noSlipCount={stats?.appointmentNoSlipCount}
+                  bookedCount={stats?.appointmentBookedCount}
+                  podPendingCount={stats?.appointmentPodPendingCount}
+                />
+              )}
+
+              {/* Kanban: remaining vs gone */}
+              {activeView === "kanban" && (
+                <KanbanView
+                  orders={orders}
+                  stageCounts={kanbanMeta?.counts}
+                  columnLimit={kanbanMeta?.columnLimit}
+                  isLoading={isLoadingOrders}
+                  onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
+                  onQuickNoteClick={(order) => setActiveNoteModal({ order, noteText: order.personalNote || "" })}
+                  onOrderUpdated={handleRefresh}
+                />
+              )}
+
+              {/* Timeline */}
+              {activeView === "timeline" && (
+                <TimelineView
+                  orders={orders}
+                  isLoading={isLoadingOrders}
+                  onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
+                  onQuickNoteClick={(order) => setActiveNoteModal({ order, noteText: order.personalNote || "" })}
+                />
+              )}
+            </div>
           </div>
-        )}
-      </main>
+        </div>
+      )}
 
       {/* ── Order Details Slide-Out Drawer ── */}
       {selectedDrawerOrder && (
@@ -824,6 +941,6 @@ export default function AppointmentDashboard() {
         onClose={() => setIsPresetsModalOpen(false)}
         onPresetsUpdated={handleRefresh}
       />
-    </div>
+    </AppShell>
   );
 }

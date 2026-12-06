@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarCheck, Lock, User, Shield, AlertCircle } from "lucide-react";
+import { Boxes, Lock, User, Shield, AlertCircle } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -39,90 +39,85 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm">
-        {/* Brand */}
-        <div className="mb-6 flex flex-col items-center text-center">
-          <div className="w-11 h-11 rounded-xl bg-violet-600 flex items-center justify-center shadow-sm mb-3">
-            <CalendarCheck className="w-5 h-5 text-white" />
-          </div>
-          <h1 className="text-lg font-semibold tracking-tight text-slate-900">The Logistics WorkHub</h1>
-          <p className="ui-muted mt-0.5">Appointment and dispatch desk</p>
-        </div>
+    <div className="flex min-h-screen flex-col bg-white">
+      {/* Top bar */}
+      <header className="flex h-12 items-center gap-2.5 bg-[#1f222e] px-4 text-white">
+        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-500">
+          <Boxes className="h-4 w-4" />
+        </span>
+        <span className="text-[14px] font-black tracking-tight">Logistics WorkHub</span>
+      </header>
 
-        {/* Card */}
-        <div className="ui-card overflow-hidden shadow-sm">
-          <div className="p-6 space-y-4">
+      <main className="flex flex-1 items-start justify-center px-4 pt-12 sm:pt-16">
+        <div className="w-full max-w-[384px]">
+          <h1 className="text-[24px] font-semibold text-[#3d3d4a]">Log in to your account</h1>
+          <p className="mt-1 text-[13px] text-[#737373]">Appointment &amp; dispatch desk for the logistics team.</p>
+
+          {error && (
+            <div className="mt-5 flex items-start gap-2.5 rounded-md border border-brand-200 bg-brand-50 p-3 text-xs text-brand-800 animate-shake">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-brand-500" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Sign in</h2>
-              <p className="ui-muted mt-0.5">Use your WorkHub username and password.</p>
-            </div>
-
-            <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-start gap-2.5">
-              <Shield className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
-              <div className="text-xs text-slate-600 leading-relaxed">
-                Access is restricted to <span className="font-semibold text-slate-800">System Administrators</span> and{" "}
-                <span className="font-semibold text-slate-800">Iqbal (Logistics Manager)</span>.
+              <label className="mb-1.5 block text-[14px] font-medium text-[#2b2b2b]">Username</label>
+              <div className="relative">
+                <User className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#a3a3a3]" />
+                <input
+                  type="text"
+                  required
+                  autoComplete="username"
+                  placeholder="Enter your username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="ui-input h-11 rounded-lg pl-9 text-[15px]"
+                />
               </div>
             </div>
 
-            {error && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 flex items-start gap-2.5 text-rose-800 text-xs animate-shake">
-                <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
-                <span>{error}</span>
+            <div>
+              <label className="mb-1.5 block text-[14px] font-medium text-[#2b2b2b]">Password</label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#a3a3a3]" />
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="ui-input h-11 rounded-lg pl-9 text-[15px]"
+                />
               </div>
-            )}
+            </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="ui-label">Username</label>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    required
-                    placeholder="Enter your username (e.g. admin or dispatch)"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="ui-input pl-9 py-2"
-                  />
-                </div>
-              </div>
+            <button type="submit" disabled={isLoading} className="ui-btn-primary h-11 w-full rounded-lg text-[15px] font-medium">
+              {isLoading ? (
+                <>
+                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+                  <span>Signing in…</span>
+                </>
+              ) : (
+                <span>Continue</span>
+              )}
+            </button>
+          </form>
 
-              <div>
-                <label className="ui-label">Password</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="password"
-                    required
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="ui-input pl-9 py-2"
-                  />
-                </div>
-              </div>
-
-              <button type="submit" disabled={isLoading} className="ui-btn-primary w-full py-2.5 text-sm">
-                {isLoading ? (
-                  <>
-                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Verifying credentials…</span>
-                  </>
-                ) : (
-                  <span>Sign in to logistics desk</span>
-                )}
-              </button>
-            </form>
-          </div>
-
-          {/* Footer note */}
-          <div className="py-3 px-6 bg-slate-50 border-t border-slate-200 text-center">
-            <span className="ui-muted">Connected to Production Consignment Database</span>
+          <div className="mt-6 flex items-start gap-2.5 rounded-lg border border-surface-line bg-[#fafafa] p-3">
+            <Shield className="mt-0.5 h-4 w-4 shrink-0 text-ink-500" />
+            <p className="text-[12px] leading-relaxed text-[#545454]">
+              Access needs the <span className="font-semibold text-[#2b2b2b]">Logistics app desks</span> permission on at least one platform. It is
+              granted in the consignment app (Admin → Users).
+            </p>
           </div>
         </div>
-      </div>
+      </main>
+
+      <footer className="border-t border-surface-line py-4 text-center text-[13px] text-[#545454]">
+        Need access? Ask your administrator in the consignment app.
+      </footer>
     </div>
   );
 }

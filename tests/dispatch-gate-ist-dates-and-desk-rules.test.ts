@@ -373,7 +373,8 @@ describe("Cross-app safety: secrets, seed, hidden orders, metric drill-down", ()
     const list = fs.readFileSync("src/app/api/orders/route.ts", "utf8");
     const page = fs.readFileSync("src/app/page.tsx", "utf8");
     assert.ok(list.includes("KANBAN_STAGE_CONDITIONS[stage]"));
-    assert.ok(page.includes("onSelectView={selectView}"));
+    // Sidebar / dashboard navigation also starts every page at page 1
+    assert.ok(/const navigateTo = useCallback\(\(t: NavTarget\) => \{[\s\S]*?setPage\(1\);/.test(page));
     assert.ok(/const selectView = useCallback\(\(view: ActiveView\) => \{\s*setActiveView\(view\);\s*setPage\(1\);/.test(page));
   });
 });

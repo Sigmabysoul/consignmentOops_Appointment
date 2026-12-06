@@ -15,6 +15,7 @@ import {
   type MetricKey,
 } from "@/lib/order-filters";
 import { getIstQuickDateWindows } from "@/lib/date-utils";
+import { getPlannedDatesMap } from "@/lib/pickup-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +42,8 @@ export async function GET(req: NextRequest) {
     }
 
     // "Today" is the IST business day (servers run in UTC)
-    const { todayStart, tomorrowStart } = getIstQuickDateWindows();
+    const windows = getIstQuickDateWindows();
+    const { todayStart, tomorrowStart } = windows;
 
     // Drafts, cancelled and archived orders never count in the Appointment app
     const baseWhere = {
@@ -134,6 +136,21 @@ export async function GET(req: NextRequest) {
     ]);
     if (!cachedWarehouses) setCachedWarehouses(warehouseScope, warehousesRaw as any);
 
+    // Ready to Pickup split by planned pickup date (same rules as the desk's quick filters:
+    // not booked = no planned date, missed = planned day passed, today, tomorrow).
+    const bookingIds = (await db.consignmentOrder.findMany({ where: bookingWhere, select: { id: true } })).map((o) => o.id);
+    const planned = await getPlannedDatesMap(bookingIds);
+    const dayAfterTomorrow = windows.dayAfterTomorrowStart;
+    const pickupSplit = { unplanned: 0, missed: 0, today: 0, tomorrow: 0, later: 0 };
+    for (const id of bookingIds) {
+      const d = planned.get(id);
+      if (!d) pickupSplit.unplanned++;
+      else if (d < todayStart) pickupSplit.missed++;
+      else if (d < tomorrowStart) pickupSplit.today++;
+      else if (d < dayAfterTomorrow) pickupSplit.tomorrow++;
+      else pickupSplit.later++;
+    }
+
     const sumGroups = (groups: unknown) =>
       (groups as Array<{ _count: { id: number } }>).reduce((n, g) => n + g._count.id, 0);
     const totalOrders = sumGroups(channelGroups);
@@ -209,6 +226,11 @@ export async function GET(req: NextRequest) {
         appointmentNoSlipCount,
         appointmentBookedCount,
         appointmentPodPendingCount,
+        bookingUnplannedCount: pickupSplit.unplanned,
+        bookingMissedCount: pickupSplit.missed,
+        bookingTodayCount: pickupSplit.today,
+        bookingTomorrowCount: pickupSplit.tomorrow,
+        bookingLaterCount: pickupSplit.later,
         bookingChannelCounts,
         appointmentChannelCounts,
         activeTotalCount,

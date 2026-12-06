@@ -134,6 +134,10 @@ export interface FilterToolbarProps {
   onResetFilters: () => void;
   activeView?: ActiveView;
   appointmentSubview?: AppointmentSubview;
+  /** Inside a page card (no own card frame). */
+  embedded?: boolean;
+  /** The page's status list already offers the quick dates. */
+  hideQuickDates?: boolean;
 }
 
 export function FilterToolbar({
@@ -164,6 +168,8 @@ export function FilterToolbar({
   onResetFilters,
   activeView,
   appointmentSubview,
+  embedded = false,
+  hideQuickDates = false,
 }: FilterToolbarProps) {
   const deskDates = getDeskDateConfig(activeView, appointmentSubview);
   const availableStatuses = [
@@ -199,10 +205,10 @@ export function FilterToolbar({
 
   // Compact field style shared by every filter control on this bar.
   const field =
-    "h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 shadow-sm transition hover:border-slate-300 focus:border-violet-500 focus:outline-none focus:ring-2 focus:ring-violet-500/20 cursor-pointer";
+    "h-9 rounded-md border border-surface-line bg-white px-2.5 text-[13px] font-medium text-[#454545] transition hover:border-[#cfcfcf] focus:border-ink-500 focus:outline-none focus:ring-2 focus:ring-ink-100 cursor-pointer";
 
   return (
-    <div className="ui-card">
+    <div className={embedded ? "rounded-lg border border-surface-line bg-white" : "ui-card"}>
       {/* Row 1: search + filters */}
       <div className="flex flex-wrap items-center gap-2 p-3">
         <div className="relative min-w-[240px] flex-1">
@@ -276,6 +282,9 @@ export function FilterToolbar({
 
       {/* Row 2: quick dates · sort · date range */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-3 py-2">
+        {hideQuickDates ? (
+          <span className="text-[11px] text-[#a3a3a3]">Dates by {deskDates.basis}</span>
+        ) : (
         <div className="ui-segment overflow-x-auto scrollbar-none" role="group" aria-label="Quick dates">
           {deskDates.pills.map((pill) => {
             const active = quickDate === pill.id;
@@ -293,6 +302,7 @@ export function FilterToolbar({
           })}
           <span className="hidden whitespace-nowrap px-2 text-[11px] text-slate-400 lg:inline">by {deskDates.basis}</span>
         </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1">

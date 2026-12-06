@@ -103,6 +103,23 @@ export async function getOrderIdsWithPlanInRange(range: { gte?: Date; lt?: Date 
   return rows.map((r) => r.orderId);
 }
 
+/** Planned pickup date per order (no history): for counts. Never throws: an empty map on failure. */
+export async function getPlannedDatesMap(orderIds: string[], client: any = db): Promise<Map<string, Date>> {
+  const map = new Map<string, Date>();
+  if (!orderIds.length) return map;
+  try {
+    await ensurePickupPlanTables(client);
+    const rows: any[] = await client.$queryRawUnsafe(
+      `SELECT "orderId", "plannedPickupDate" FROM "LogisticsPickupPlan" WHERE "orderId" = ANY($1::text[])`,
+      orderIds
+    );
+    for (const r of rows) map.set(r.orderId, new Date(r.plannedPickupDate));
+  } catch (err: any) {
+    console.warn("[PickupPlan] date read failed:", err?.message || err);
+  }
+  return map;
+}
+
 /** Every order id that has a planned pickup date. */
 export async function getAllPlannedOrderIds(client: any = db): Promise<string[]> {
   return getOrderIdsWithPlanInRange({}, client);

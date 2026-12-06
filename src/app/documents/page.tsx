@@ -40,6 +40,8 @@ import {
 import { formatDateDisplay } from "@/lib/date-utils";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { useToast } from "@/components/ui/Toast";
+import { AppShell } from "@/components/shell/AppShell";
+import { useShellData } from "@/components/shell/use-shell-data";
 import type {
   VaultDocumentRecord,
   VaultFileItem,
@@ -66,6 +68,7 @@ const isSheetName = (n: string) => /\.(xlsx?|csv)(\.gz)?$/i.test(n);
 export default function DocumentsVaultPage() {
   const router = useRouter();
   const { showToast } = useToast();
+  const { user: shellUser, counts: shellCounts } = useShellData();
   const [accessDenied, setAccessDenied] = useState(false);
   const [vault, setVault] = useState<VaultResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -253,26 +256,27 @@ export default function DocumentsVaultPage() {
       </span>
     );
 
+  if (!shellUser) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-surface-page">
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-20">
+    <AppShell user={shellUser} counts={shellCounts} crumbs={["Documents & RO vault"]}>
       {/* ─── Top Executive Header ─── */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
+      <header className="ui-card mb-4">
+        <div className="px-4 py-3">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <Link
-                href="/"
-                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition"
-                title="Back to the Logistics WorkHub"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </Link>
               <div>
                 <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white shadow-xs">
+                  <div className="w-9 h-9 rounded-lg bg-brand-50 flex items-center justify-center text-brand-500">
                     <Folder className="w-4 h-4" />
                   </div>
-                  <h1 className="text-base sm:text-lg font-bold text-slate-900">Documents &amp; RO Vault</h1>
+                  <h1 className="text-[20px] font-semibold leading-[26px] text-[#121212]">Documents &amp; RO Vault</h1>
                   <span className="text-[10px] font-black px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 uppercase tracking-wider">
                     Logistics · Read only
                   </span>
@@ -314,7 +318,7 @@ export default function DocumentsVaultPage() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+      <div className="space-y-5 pb-10">
         {accessDenied ? (
           <div className="max-w-md mx-auto my-12 p-8 bg-white border border-slate-200 rounded-2xl shadow-lg text-center space-y-4">
             <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 mx-auto flex items-center justify-center">
@@ -1148,8 +1152,8 @@ export default function DocumentsVaultPage() {
             </div>
           </div>
         )}
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }
 

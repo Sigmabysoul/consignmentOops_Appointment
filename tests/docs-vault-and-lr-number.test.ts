@@ -33,12 +33,10 @@ describe("Documents & RO Vault (logistics, read-only copy of the main app's vaul
     assert.ok(!VAULT_DOC_TYPES.includes("RO_PO"));
   });
 
-  it("is opened from the user menu (Workspace Tools), like the main app, not as a desk tab", () => {
-    const header = read("src/components/layout/AppHeader.tsx");
-    assert.match(header, /Workspace Tools/);
-    assert.match(header, /href="\/documents"/);
-    assert.match(header, /Documents &amp; RO Vault/);
-    assert.ok(!/view: "vault"/.test(header));
+  it("has its own page in the sidebar (not a desk view)", () => {
+    const nav = read("src/components/shell/nav-config.ts");
+    assert.match(nav, /target: \{ href: "\/documents" \}/);
+    assert.ok(!/view: "vault"/.test(nav));
     assert.ok(fs.existsSync(path.join(__dirname, "..", "src/app/documents/page.tsx")));
   });
 

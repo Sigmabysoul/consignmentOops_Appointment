@@ -129,6 +129,6 @@ describe("Desk dates and URL state", () => {
     assert.equal(parseUrlViewState("?date=unplanned").date, "unplanned");
     assert.equal(buildUrlViewSearch({ view: "appointment", appt: "booked" }), "?view=appointment&appt=booked");
     assert.equal(buildUrlViewSearch({ view: "appointment", appt: "no_slip" }), "?view=appointment");
-    assert.equal(buildUrlViewSearch({ view: "booking", appt: "booked" }), "");
+    assert.equal(buildUrlViewSearch({ view: "booking", appt: "booked" }), "?view=booking");
   });
 });

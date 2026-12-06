@@ -53,6 +53,8 @@ interface AppointmentViewProps {
   /** Which list is shown: picked up without an appointment slip, or slip on file. */
   subview?: AppointmentSubview;
   onSubviewChange?: (v: AppointmentSubview) => void;
+  /** The page's status list already switches the three lists. */
+  hideSubviewTabs?: boolean;
   noSlipCount?: number;
   bookedCount?: number;
   podPendingCount?: number;
@@ -74,6 +76,7 @@ export function AppointmentView({
   onOpenPresets,
   subview = "no_slip",
   onSubviewChange,
+  hideSubviewTabs = false,
   noSlipCount,
   bookedCount,
   podPendingCount,
@@ -202,7 +205,7 @@ export function AppointmentView({
   if (isLoading) {
     return (
       <div className="space-y-3">
-      {subTabs}
+      {!hideSubviewTabs && subTabs}
       <div className="ui-card flex items-center justify-center py-24">
         <div className="flex items-center gap-2 text-sm text-slate-500">
           <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-violet-600" />
@@ -215,7 +218,7 @@ export function AppointmentView({
 
   return (
     <div className="space-y-3">
-      {subTabs}
+      {!hideSubviewTabs && subTabs}
       <DelhiveryTrackingRefresh orders={orders} onRefreshed={onOrderUpdated} />
       <ShiprocketTrackingRefresh orders={orders} onRefreshed={onOrderUpdated} />
 

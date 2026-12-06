@@ -16,7 +16,8 @@ describe("WorkHub URL view state", () => {
     assert.deepEqual(parseUrlViewState(search), state);
   });
   it("defaults stay out of the URL", () => {
-    assert.equal(buildUrlViewSearch({ view: "booking", channel: "ALL", date: "all" }), "");
+    assert.equal(buildUrlViewSearch({ view: "dashboard", channel: "ALL", date: "all" }), "");
+    assert.equal(buildUrlViewSearch({ view: "booking", channel: "ALL", date: "all" }), "?view=booking");
   });
   it("ignores malformed values", () => {
     assert.deepEqual(parseUrlViewState("?view=admin&date=someday&channel=<x>&order=1"), {});

@@ -13,7 +13,6 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowLeft,
   Check,
   CheckCheck,
   Loader2,
@@ -26,6 +25,9 @@ import {
 } from "lucide-react";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { useToast } from "@/components/ui/Toast";
+import { AppShell } from "@/components/shell/AppShell";
+import { PageHeader } from "@/components/shell/PageHeader";
+import { useShellData } from "@/components/shell/use-shell-data";
 import { formatDateTimeDisplay } from "@/lib/date-utils";
 import {
   formatApprovalValue,
@@ -38,6 +40,7 @@ type Tab = "PENDING" | "REVIEWED";
 export default function ApprovalsPage() {
   const router = useRouter();
   const { showToast } = useToast();
+  const { user: shellUser, counts: shellCounts, refreshCounts } = useShellData();
   const [tab, setTab] = useState<Tab>("PENDING");
   const [items, setItems] = useState<ChangeApproval[]>([]);
   const [pendingCount, setPendingCount] = useState<number | null>(null);
@@ -118,6 +121,7 @@ export default function ApprovalsPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not approve");
       removeLocally(ids);
+      refreshCounts();
       showToast(`Approved ${data.approved} change${data.approved === 1 ? "" : "s"}`, "success");
       if (data.approved < ids.length) load("PENDING"); // some were already reviewed elsewhere
     } catch (err: any) {
@@ -139,6 +143,7 @@ export default function ApprovalsPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not reject");
       removeLocally([change.id]);
+      refreshCounts();
       setRejecting(null);
       if (data.reverted) showToast(`Rejected and rolled back: ${change.label} on ${change.roPoNumber}`, "success");
       else showToast(`Rejected. ${data.notReverted || ""}`.trim(), "info");
@@ -157,9 +162,18 @@ export default function ApprovalsPage() {
       return next;
     });
 
+  if (!shellUser) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-surface-page">
+        <span className="h-6 w-6 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />
+      </div>
+    );
+  }
+
   if (denied) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+      <AppShell user={shellUser} counts={shellCounts} crumbs={["Approvals"]}>
+      <div className="flex items-center justify-center p-6">
         <div className="ui-card max-w-md p-6 text-center">
           <ShieldCheck className="mx-auto h-8 w-8 text-slate-400" />
           <h1 className="mt-2 text-base font-bold text-slate-900">Only the senior logistics manager can review changes</h1>
@@ -167,50 +181,38 @@ export default function ApprovalsPage() {
             Senior level is given in the consignment app: Admin → Users → Logistics role → Senior logistics.
           </p>
           <Link href="/" className="ui-btn-primary mt-4 inline-flex px-4 py-2">
-            Back to the WorkHub
+            Back to the dashboard
           </Link>
         </div>
       </div>
+      </AppShell>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-20 text-slate-900">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md">
-        <div className="ui-page flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="flex items-center gap-3">
-            <Link href="/" className="rounded-lg border border-slate-200 p-1.5 text-slate-600 transition hover:bg-slate-100" title="Back to the Logistics WorkHub">
-              <ArrowLeft className="h-5 w-5" />
-            </Link>
-            <div>
-              <div className="flex items-center gap-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white">
-                  <ShieldCheck className="h-4 w-4" />
-                </div>
-                <h1 className="text-base font-bold sm:text-lg">Change approvals</h1>
+    <AppShell user={shellUser} counts={shellCounts}>
+      <div className="ui-card overflow-hidden">
+        <PageHeader
+          icon={ShieldCheck}
+          title="Change approvals"
+          description="Every change a junior logistics manager makes shows “Needs approval” until you approve it. Reject rolls it back."
+          actions={
+            <>
+              <div className="ui-segment">
+                <button type="button" onClick={() => setTab("PENDING")} className={`ui-segment-item ${tab === "PENDING" ? "ui-segment-item-active" : ""}`}>
+                  Needs approval {pendingCount !== null && <span className={pendingCount > 0 ? "ui-count-alert" : "ui-count"}>{pendingCount}</span>}
+                </button>
+                <button type="button" onClick={() => setTab("REVIEWED")} className={`ui-segment-item ${tab === "REVIEWED" ? "ui-segment-item-active" : ""}`}>
+                  Reviewed
+                </button>
               </div>
-              <p className="hidden text-xs text-slate-500 sm:block">
-                Every change a junior logistics manager makes shows &ldquo;Needs approval&rdquo; until you approve it. Reject rolls it back.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="ui-segment">
-              <button type="button" onClick={() => setTab("PENDING")} className={`ui-segment-item ${tab === "PENDING" ? "ui-segment-item-active" : ""}`}>
-                Needs approval {pendingCount !== null && <span className="ui-count">{pendingCount}</span>}
+              <button type="button" onClick={() => load(tab)} className="ui-btn-secondary h-9 px-3 text-[13px]" title="Refresh">
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
               </button>
-              <button type="button" onClick={() => setTab("REVIEWED")} className={`ui-segment-item ${tab === "REVIEWED" ? "ui-segment-item-active" : ""}`}>
-                Reviewed
-              </button>
-            </div>
-            <button type="button" onClick={() => load(tab)} className="ui-icon-btn h-8 w-8" title="Refresh">
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="ui-page space-y-3 pt-4">
+            </>
+          }
+        />
+      <main className="space-y-3 bg-[#fbfbfc] p-3">
         {/* Filters & bulk actions */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
@@ -454,6 +456,7 @@ export default function ApprovalsPage() {
           </div>
         )}
       </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }
