@@ -454,6 +454,26 @@ export function ShippingPresetsModal({
 
                     <div>
                       <label className="ui-label">
+                        Volumetric weight (kg per CFT)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        value={omConfig.volumetricKgPerCft ?? 10.2}
+                        onChange={(e) =>
+                          setOmConfig({ ...omConfig, volumetricKgPerCft: parseFloat(e.target.value) || 0 })
+                        }
+                        className="ui-input tabular-nums"
+                      />
+                      <span className="ui-muted mt-1 block">
+                        OM bills the higher of actual weight and carton volume × this (1 CBM ≈{" "}
+                        {Math.round(((omConfig.volumetricKgPerCft ?? 10.2) / 0.028316846592) * 10) / 10} kg). 0 = actual weight only.
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="ui-label">
                         Air Express Rate (₹/kg)
                       </label>
                       <input

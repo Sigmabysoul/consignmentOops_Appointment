@@ -12,6 +12,26 @@ import { getOdaCharge } from "./oda-matrix";
 import { findSlab } from "./slab-match";
 import { DEFAULT_OM_CONFIG } from "./pricing-config";
 
+/** Cubic metres in one cubic foot. */
+export const CBM_PER_CFT = 0.028316846592;
+
+/**
+ * OM bills the higher of actual weight and volumetric weight (carton volume × kg per CFT).
+ * Unknown volume = actual weight only.
+ */
+export function omChargeableWeight(
+  actualKg: number,
+  volumeCbm: number | null | undefined,
+  kgPerCft: number | null | undefined
+): { chargeableKg: number; volumetricKg: number; basis: "actual" | "volumetric" } {
+  const factor = typeof kgPerCft === "number" && kgPerCft > 0 ? kgPerCft : 0;
+  const volumetricKg =
+    factor > 0 && typeof volumeCbm === "number" && volumeCbm > 0 ? Number(((volumeCbm / CBM_PER_CFT) * factor).toFixed(2)) : 0;
+  return volumetricKg > actualKg
+    ? { chargeableKg: volumetricKg, volumetricKg, basis: "volumetric" }
+    : { chargeableKg: actualKg, volumetricKg, basis: "actual" };
+}
+
 export interface PricingOptions {
   customRateCard?: OmRateRow[];
   customStateZoneMap?: Record<string, string>;
@@ -31,7 +51,7 @@ export function calculateOmDeliveryCost(
 ): OmDeliveryResult {
   const {
     state,
-    weightKg: W,
+    weightKg: actualW,
     mode = "surface",
     odaDistanceKm = 0,
     appointmentDelivery = false,
@@ -43,12 +63,24 @@ export function calculateOmDeliveryCost(
   const rateCard = options?.customRateCard || DEFAULT_OM_RATE_CARD;
 
   // 1. Validation: Weight must be positive
-  if (typeof W !== "number" || isNaN(W) || W <= 0) {
+  if (typeof actualW !== "number" || isNaN(actualW) || actualW <= 0) {
     return {
       success: false,
       error: "Weight must be greater than 0 kg",
     };
   }
+
+  // Chargeable weight: OM bills the higher of actual and volumetric (surface only; air is per actual kg)
+  const kgPerCft = config.volumetricKgPerCft ?? DEFAULT_OM_CONFIG.volumetricKgPerCft;
+  const weights =
+    mode === "air"
+      ? { chargeableKg: actualW, volumetricKg: 0, basis: "actual" as const }
+      : omChargeableWeight(actualW, input.volumeCbm, kgPerCft);
+  const W = weights.chargeableKg;
+  const weightNote =
+    weights.basis === "volumetric"
+      ? ` volumetric (${(input.volumeCbm || 0).toFixed(3)} CBM × ${kgPerCft} kg/CFT; actual ${actualW} kg)`
+      : "";
 
   // 2. Step 1: Zone Lookup
   const zone = getZoneForState(state, options?.customStateZoneMap);
@@ -104,7 +136,7 @@ export function calculateOmDeliveryCost(
         key: "freight",
         label: "Surface Freight",
         amount: freight,
-        note: `₹${matchingRow.ratePerKg.toFixed(2)}/kg × ${W} kg`,
+        note: `₹${matchingRow.ratePerKg.toFixed(2)}/kg × ${W} kg${weightNote}`,
       });
 
       if (matchingRow.fuelPercent > 0) {
@@ -132,7 +164,7 @@ export function calculateOmDeliveryCost(
         key: "freight",
         label: "Surface Freight (Heavy Slab)",
         amount: freight,
-        note: `₹${matchingRow.ratePerKg.toFixed(2)}/kg × ${W} kg (all-inclusive)`,
+        note: `₹${matchingRow.ratePerKg.toFixed(2)}/kg × ${W} kg${weightNote} (all-inclusive)`,
       });
     }
   }
@@ -203,7 +235,8 @@ export function calculateOmDeliveryCost(
   );
   const gstAmount = Number(((subtotal * config.gstPercent) / 100).toFixed(2));
   const totalAmount = Number((subtotal + gstAmount).toFixed(2));
-  const costPerKg = Number((totalAmount / W).toFixed(2));
+  // Per kg of goods shipped (actual weight), the same basis as the other carriers' cards
+  const costPerKg = Number((totalAmount / actualW).toFixed(2));
 
   return {
     success: true,
@@ -211,6 +244,9 @@ export function calculateOmDeliveryCost(
     state,
     mode,
     weightKg: W,
+    actualWeightKg: actualW,
+    volumetricWeightKg: weights.volumetricKg,
+    weightBasis: weights.basis,
     ratePerKg: appliedRatePerKg,
     freight,
     fuel,

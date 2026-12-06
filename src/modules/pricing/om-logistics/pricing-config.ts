@@ -12,6 +12,7 @@ export const DEFAULT_OM_CONFIG: OmPricingConfig = {
   rovCarrierRiskPercent: 0.8,
   rovCarrierRiskMin: 300,
   lightSlabMaxKg: 250,
+  volumetricKgPerCft: 10.2,
   pickupPin: "700100",
   transporterId: "88AAECO4660K1Z7",
   informationalNotes: [
