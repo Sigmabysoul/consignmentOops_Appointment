@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { BoxDimensionGroup, formatCbm, formatTabSeparatedBoxRow, summarizeCartons } from "@/lib/dimension-helper";
 import { formatDecimalNumber } from "@/lib/courier-defaults";
-import { Copy, Check, Layers, ArrowRight, ChevronDown, ChevronRight, AlertTriangle } from "lucide-react";
+import { Copy, Check, Layers, ArrowRight, ChevronRight, AlertTriangle, X } from "lucide-react";
 
 interface BoxDimensionCopyHelperProps {
   groups: BoxDimensionGroup[];
@@ -67,8 +68,14 @@ export function BoxDimensionCopyHelper({
   wide = false,
   orderNumber,
 }: BoxDimensionCopyHelperProps) {
-  // Table cell: collapsed to the order totals by default; the per-size rows open on demand.
+  // Table cell: the per-size dimensions open in a popup (not an inline dropdown).
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setExpanded(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded]);
   // State tracking which field was just copied: `${groupId}-${fieldKey}`
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -102,7 +109,9 @@ export function BoxDimensionCopyHelper({
   const handleFieldClick = (
     group: BoxDimensionGroup,
     field: "boxCount" | "lengthCm" | "widthCm" | "heightCm" | "weightKg",
-    val: number | string | null
+    val: number | string | null,
+    /** Dimensions-only popup: no weight chip, so H moves on to the next size. */
+    skipWeight = false
   ) => {
     const key = `${group.id}-${field}`;
     copyToClipboard(val, key);
@@ -115,7 +124,7 @@ export function BoxDimensionCopyHelper({
     } else if (field === "widthCm") {
       setActiveStep({ groupId: group.id, field: "heightCm" });
     } else if (field === "heightCm") {
-      if (group.weightKg) {
+      if (group.weightKg && !skipWeight) {
         setActiveStep({ groupId: group.id, field: "weightKg" });
       } else {
         // Move to next group if available
@@ -140,6 +149,9 @@ export function BoxDimensionCopyHelper({
     const tsv = formatTabSeparatedBoxRow(group);
     copyToClipboard(tsv, `${group.id}-tsv`);
   };
+
+  /** "19 × 40x30x25": one size per line for "Copy all". */
+  const dimLine = (g: BoxDimensionGroup) => `${g.boxCount} × ${g.lengthCm ?? "?"}x${g.widthCm ?? "?"}x${g.heightCm ?? "?"}`;
 
   const handleCopyDimString = (group: BoxDimensionGroup) => {
     const dim = `${group.lengthCm || 0}x${group.widthCm || 0}x${group.heightCm || 0}`;
@@ -189,13 +201,13 @@ export function BoxDimensionCopyHelper({
         <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-1.5">
           <button
             type="button"
-            onClick={() => setExpanded((v) => !v)}
-            aria-expanded={expanded}
-            title={expanded ? "Hide the box sizes" : "Show every box size with 1-click copy"}
+            onClick={() => setExpanded(true)}
+            aria-haspopup="dialog"
+            title="Show the box dimensions with 1-click copy"
             className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left transition hover:bg-white"
           >
             <span className="flex items-center gap-1 text-xs font-semibold text-slate-800">
-              {expanded ? <ChevronDown className="h-3.5 w-3.5 text-violet-600" /> : <ChevronRight className="h-3.5 w-3.5 text-violet-600" />}
+              <ChevronRight className="h-3.5 w-3.5 text-violet-600" />
               <span className="tabular-nums">
                 {summary.totalBoxes} box{summary.totalBoxes === 1 ? "" : "es"}
               </span>
@@ -234,85 +246,81 @@ export function BoxDimensionCopyHelper({
           )}
         </div>
 
-        {/* Per-size rows: open on demand */}
-        {expanded && (
-      <div className="space-y-2 pl-1">
-        {groups.map((g, idx) => {
-          const tsvKey = `${g.id}-tsv`;
-          const chips: { field: CopyField; label: string; display: React.ReactNode; value: number | string | null; title: string }[] = [
-            { field: "boxCount", label: "Qty", display: g.boxCount, value: g.boxCount, title: "Click to copy box count" },
-            { field: "lengthCm", label: "L", display: g.lengthCm ?? "?", value: g.lengthCm, title: "Click to copy Length" },
-            { field: "widthCm", label: "B", display: g.widthCm ?? "?", value: g.widthCm, title: "Click to copy Breadth / Width" },
-            { field: "heightCm", label: "H", display: g.heightCm ?? "?", value: g.heightCm, title: "Click to copy Height" },
-          ];
-          // Weight chip (if present) - Formatted to 2 decimals (.00)
-          if (g.weightKg !== null) {
-            chips.push({
-              field: "weightKg",
-              label: "Wt/box",
-              display: formatDecimalNumber(g.weightKg),
-              value: formatDecimalNumber(g.weightKg),
-              title: "Click to copy the weight of ONE box",
-            });
-          }
-
-          return (
-            <div key={g.id || idx} className="space-y-1">
-              {/* Group header & row copy */}
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
-                  <span className="tabular-nums">
-                    {g.boxCount} box{g.boxCount > 1 ? "es" : ""}
-                  </span>
-                  {g.isRemainder && (
-                    <span className="rounded bg-slate-100 px-1 py-px text-[10px] font-medium text-slate-500">Rem</span>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleCopyRowTsv(g)}
-                  title="Copy full row (Tab-separated: Count, L, B, H, Wt per box)"
-                  className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-[11px] font-medium text-violet-700 transition hover:bg-violet-50 hover:text-violet-800"
-                >
-                  {copiedKey === tsvKey ? (
-                    <>
-                      <Check className="h-3.5 w-3.5 text-emerald-600" />
-                      <span className="text-emerald-700">Row copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-3.5 w-3.5" />
-                      <span>Copy row</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {/* 1-click copy chips */}
-              <div className="flex flex-wrap items-center gap-1">
-                {chips.map((c) => {
-                  const key = `${g.id}-${c.field}`;
-                  const copied = copiedKey === key;
-                  return (
-                    <button
-                      key={c.field}
-                      type="button"
-                      onClick={() => handleFieldClick(g, c.field, c.value)}
-                      title={c.title}
-                      className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] transition ${chipState(copied, isNext(g.id, c.field))}`}
-                    >
-                      <span className={copied ? "text-emerald-100" : "text-slate-400"}>{c.label}</span>
-                      <span className="font-mono font-semibold tabular-nums">{c.display}</span>
-                      {copied && <Check className="h-3 w-3" />}
+        {/* Dimensions popup: sizes only, every value 1-click copy */}
+        {expanded &&
+          typeof document !== "undefined" &&
+          createPortal(
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-3">
+              <div className="ui-overlay" onClick={() => setExpanded(false)} />
+              <div className="ui-dialog z-10 max-w-md animate-scale-in" role="dialog" aria-label="Box dimensions">
+                <div className="ui-dialog-header py-3">
+                  <div className="min-w-0">
+                    <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                      <Layers className="h-4 w-4 text-violet-600" /> Box dimensions
+                      <span className="text-xs font-normal text-slate-500">(cm)</span>
+                    </h4>
+                    {orderNumber && <p className="ui-muted mt-0.5 font-mono">{orderNumber}</p>}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <CopyTextButton
+                      primary
+                      copied={copiedKey === "all-dims"}
+                      onClick={() => copyToClipboard(groups.map(dimLine).join("\n"), "all-dims")}
+                      title="Copy every size, one per line (qty × L x B x H)"
+                      label="Copy all"
+                      copiedLabel="Copied"
+                    />
+                    <button type="button" onClick={() => setExpanded(false)} className="ui-btn-ghost ui-btn-sm" title="Close (Esc)">
+                      <X className="h-4 w-4" />
                     </button>
-                  );
-                })}
+                  </div>
+                </div>
+                <div className="divide-y divide-slate-100 overflow-y-auto">
+                  {groups.map((g, idx) => {
+                    const dimKey = `${g.id}-dim`;
+                    const chips: { field: CopyField; label: string; value: number | null }[] = [
+                      { field: "boxCount", label: "Qty", value: g.boxCount },
+                      { field: "lengthCm", label: "L", value: g.lengthCm },
+                      { field: "widthCm", label: "B", value: g.widthCm },
+                      { field: "heightCm", label: "H", value: g.heightCm },
+                    ];
+                    return (
+                      <div key={g.id || idx} className="flex items-center justify-between gap-3 px-5 py-2.5">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {chips.map((c) => {
+                            const key = `${g.id}-${c.field}`;
+                            const copied = copiedKey === key;
+                            return (
+                              <button
+                                key={c.field}
+                                type="button"
+                                disabled={c.value === null}
+                                onClick={() => handleFieldClick(g, c.field, c.value, true)}
+                                title={c.value === null ? `${c.label} not recorded` : `Copy ${c.label}`}
+                                className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs transition disabled:cursor-default disabled:opacity-60 ${chipState(copied, isNext(g.id, c.field))}`}
+                              >
+                                <span className={copied ? "text-emerald-100" : "text-slate-400"}>{c.label}</span>
+                                <span className="font-mono font-semibold tabular-nums">{c.value ?? "?"}</span>
+                                {copied && <Check className="h-3 w-3" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <CopyTextButton
+                          copied={copiedKey === dimKey}
+                          onClick={() => handleCopyDimString(g)}
+                          title="Copy L x B x H, e.g. 40x30x25"
+                          label="L×B×H"
+                          copiedLabel="Copied"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
-        )}
+            </div>,
+            document.body
+          )}
       </div>
     );
   }

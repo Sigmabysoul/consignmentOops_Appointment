@@ -32,6 +32,7 @@ import {
 import { PlannedPickupCell } from "@/components/booking/PlannedPickupCell";
 import { BookingDetailModal } from "@/components/booking/BookingDetailModal";
 import { OmWhatsAppBookingModal } from "@/components/booking/OmWhatsAppBookingModal";
+import { ShipmentInfoPopup } from "@/components/booking/ShipmentInfoPopup";
 import { lrNumberOf } from "@/lib/lr-number";
 import { isAmazonChannel, isFlipkartFbfOrFksb, getSelectableCouriersForChannel, courierOptionLabel } from "@/lib/courier-defaults";
 
@@ -75,6 +76,8 @@ export function BookingView({
   const [isUpdating, setIsUpdating] = useState(false);
   const [selectedBookingDetailOrder, setSelectedBookingDetailOrder] = useState<AppointmentOrder | null>(null);
   const [whatsAppModalOrder, setWhatsAppModalOrder] = useState<AppointmentOrder | null>(null);
+  // Order column click: a small read-only card with the shipment basics (not the rates window).
+  const [infoOrder, setInfoOrder] = useState<AppointmentOrder | null>(null);
 
   // Quick Copy Helper
   const handleCopy = async (text: string, label: string) => {
@@ -197,17 +200,25 @@ export function BookingView({
                       title="Click anywhere on row to view order details & compare carrier rates"
                     >
                       {/* Column 1: RO / PO & platform — stage colour edge */}
-                      <td className="ui-td" style={{ boxShadow: `inset 4px 0 0 ${getOrderTone(order as any).tone.accent}` }}>
+                      <td
+                        className="ui-td"
+                        style={{ boxShadow: `inset 4px 0 0 ${getOrderTone(order as any).tone.accent}` }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInfoOrder(order);
+                        }}
+                        title="Click for the shipment basics"
+                      >
                         <div className="flex min-w-[170px] flex-col gap-1.5">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedBookingDetailOrder(order);
+                                setInfoOrder(order);
                               }}
                               className="cursor-pointer text-left font-mono text-[13px] font-semibold text-violet-700 hover:text-violet-900 hover:underline"
-                              title="Click to view details & compare rates"
+                              title="Show the shipment basics"
                             >
                               {order.roPoNumber}
                             </button>
@@ -469,6 +480,9 @@ export function BookingView({
           onSwitchToAppointment?.(ord);
         }}
       />
+
+      {/* ── Shipment basics (Order column) ── */}
+      <ShipmentInfoPopup order={infoOrder} onClose={() => setInfoOrder(null)} />
 
       {/* ── OM Logistics WhatsApp Pickup Booking Window ── */}
       <OmWhatsAppBookingModal
