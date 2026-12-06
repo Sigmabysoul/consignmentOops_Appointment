@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
     const endDate = searchParams.get("endDate")?.trim();
     const sortBy = searchParams.get("sortBy") || "createdAt";
     const sortDir = (searchParams.get("sortDir") || "desc").toLowerCase() === "asc" ? "asc" : "desc";
-    // Appointment desk split: "no_slip" (picked up, no appointment slip yet), "booked" (slip on file)
+    // Appointment desk split: "no_slip" = not booked (no appointment date, no slip), "booked" (date entered or slip on file)
     // or "pod_pending" (marked delivered, POD still to upload)
     const apptParam = (searchParams.get("appt") || "no_slip").toLowerCase();
     const apptView = apptParam === "booked" || apptParam === "pod_pending" ? apptParam : "no_slip";

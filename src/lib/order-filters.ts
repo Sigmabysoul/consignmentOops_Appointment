@@ -169,14 +169,33 @@ export const APPOINTMENT_POD_PENDING_CONDITION: Prisma.ConsignmentOrderWhereInpu
 const NOT_POD_PENDING: Prisma.ConsignmentOrderWhereInput = {
   OR: [{ status: null }, { status: { notIn: POD_PENDING_STATUSES } }],
 };
-/** Appointment desk split: picked up but no appointment slip uploaded yet (needs action). */
+/**
+ * Appointment desk split: picked up, appointment NOT booked yet (needs action).
+ * The slip is optional: an appointment counts as booked as soon as its date is entered,
+ * with or without a slip. Not booked = no appointment date AND no slip.
+ */
 export const APPOINTMENT_NO_SLIP_CONDITION: Prisma.ConsignmentOrderWhereInput = {
-  AND: [NOT_POD_PENDING, { documents: { none: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } } }],
+  AND: [
+    NOT_POD_PENDING,
+    { appointmentDate: null },
+    { documents: { none: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } } },
+  ],
 };
-/** Appointment desk split: an appointment slip is on file (and not yet marked delivered). */
+/** Appointment desk split: appointment booked (date entered or slip on file), not yet marked delivered. */
 export const APPOINTMENT_HAS_SLIP_CONDITION: Prisma.ConsignmentOrderWhereInput = {
-  AND: [NOT_POD_PENDING, { documents: { some: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } } }],
+  AND: [
+    NOT_POD_PENDING,
+    {
+      OR: [
+        { appointmentDate: { not: null } },
+        { documents: { some: { docType: { in: APPOINTMENT_SLIP_DOC_TYPES, mode: "insensitive" } } } },
+      ],
+    },
+  ],
 };
+/** Same names, clearer meaning (the "no_slip" key stays for old links). */
+export const APPOINTMENT_NOT_BOOKED_CONDITION = APPOINTMENT_NO_SLIP_CONDITION;
+export const APPOINTMENT_BOOKED_CONDITION = APPOINTMENT_HAS_SLIP_CONDITION;
 
 export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked", "pod_pending"] as const;
 export type AppointmentSubview = (typeof APPOINTMENT_SUBVIEWS)[number];
@@ -327,6 +346,11 @@ export function isPodPendingOrder(o: OrderStageFields): boolean {
 /** True when an appointment slip is among the loaded documents (the slip part of APPOINTMENT_HAS_SLIP_CONDITION). */
 export function hasAppointmentSlip(o: OrderStageFields): boolean {
   return !!o.documents?.some((d) => APPOINTMENT_SLIP_DOC_TYPES.includes(String(d?.docType || "").toUpperCase()));
+}
+
+/** Appointment booked: a date was entered or a slip is on file (mirrors APPOINTMENT_HAS_SLIP_CONDITION). */
+export function isAppointmentBooked(o: OrderStageFields & { appointmentDate?: Date | string | null }): boolean {
+  return Boolean(o.appointmentDate) || hasAppointmentSlip(o);
 }
 
 export function isGrnIssueOrder(o: OrderStageFields): boolean {

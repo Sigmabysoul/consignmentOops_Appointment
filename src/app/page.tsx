@@ -38,7 +38,7 @@ export default function AppointmentDashboard() {
 
   // Page shown on "/": the dashboard, or one of the desks (?view=…)
   const [activeView, setActiveView] = useState<ActiveView>(DEFAULT_VIEW);
-  // Appointment desk list: picked up with no appointment slip (default) / slip on file
+  // Appointment desk list: not booked (default) / booked (date entered or slip) / POD pending
   const [apptView, setApptView] = useState<AppointmentSubview>("no_slip");
 
   // Data States
@@ -583,11 +583,11 @@ export default function AppointmentDashboard() {
             setPage(1);
           },
           items: [
-            { key: "no_slip", label: "Picked up, no slip", count: stats?.appointmentNoSlipCount, alert: true, hint: "In transit without an appointment slip" },
+            { key: "no_slip", label: "Not booked", count: stats?.appointmentNoSlipCount, alert: true, hint: "Picked up, no appointment date and no slip yet" },
             { key: "booked", label: "Appointment booked", count: stats?.appointmentBookedCount },
             { key: "pod_pending", label: "POD pending", count: stats?.appointmentPodPendingCount, alert: true, hint: "Delivered, POD still to upload" },
           ],
-          footer: "Uploading the appointment slip moves an order to Appointment booked.",
+          footer: "Entering the appointment date (or uploading a slip) moves an order to Appointment booked. The slip is optional.",
         }
       : activeView === "upcoming"
       ? {
@@ -768,7 +768,7 @@ export default function AppointmentDashboard() {
                 />
               )}
 
-              {/* Appointments: picked-up orders (no slip / booked / POD pending, chosen in the status list) */}
+              {/* Appointments: picked-up orders (not booked / booked / POD pending, chosen in the status list) */}
               {activeView === "appointment" && (
                 <AppointmentView
                   orders={orders}

@@ -163,7 +163,7 @@ export function DashboardView({ user, stats, pendingApprovals, onNavigate, onSel
               <StatTile label="Pickup today" value={s.bookingTodayCount} target={{ view: "booking", date: "today" }} onNavigate={onNavigate} tone="good" />
             </Stage>
             <Stage icon={CalendarCheck2} title="Appointment & delivery">
-              <StatTile label="Picked up, no slip" value={s.appointmentNoSlipCount} target={{ view: "appointment", appt: "no_slip" }} onNavigate={onNavigate} tone="alert" hint="In transit without an appointment slip: book the appointment" />
+              <StatTile label="Not booked" value={s.appointmentNoSlipCount} target={{ view: "appointment", appt: "no_slip" }} onNavigate={onNavigate} tone="alert" hint="Picked up, no appointment date or slip yet: book the appointment" />
               <StatTile label="Appointment booked" value={s.appointmentBookedCount} target={{ view: "appointment", appt: "booked" }} onNavigate={onNavigate} />
               <StatTile label="POD pending" value={s.appointmentPodPendingCount} target={{ view: "appointment", appt: "pod_pending" }} onNavigate={onNavigate} tone="warn" hint="Delivered, proof of delivery still to upload" />
             </Stage>

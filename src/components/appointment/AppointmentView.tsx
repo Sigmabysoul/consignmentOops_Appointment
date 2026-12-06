@@ -50,7 +50,7 @@ interface AppointmentViewProps {
   onOrderUpdated: () => void;
   onQuickNoteClick?: (order: AppointmentOrder) => void;
   onOpenPresets?: () => void;
-  /** Which list is shown: picked up without an appointment slip, or slip on file. */
+  /** Which list is shown: not booked, booked (date or slip), or POD pending. */
   subview?: AppointmentSubview;
   onSubviewChange?: (v: AppointmentSubview) => void;
   /** The page's status list already switches the three lists. */
@@ -161,7 +161,7 @@ export function AppointmentView({
   const subTabs = (
     <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Appointment lists">
       {([
-        { key: "no_slip", label: "Picked up · no appointment slip", count: noSlipCount, icon: FileWarning, tone: "rose" },
+        { key: "no_slip", label: "Not booked", count: noSlipCount, icon: FileWarning, tone: "rose" },
         { key: "booked", label: "Appointment booked", count: bookedCount, icon: FileCheck2, tone: "emerald" },
         { key: "pod_pending", label: "Delivered · POD pending", count: podPendingCount, icon: FileClock, tone: "amber" },
       ] as const).map(({ key, label, count, icon: Icon, tone }) => {
@@ -245,17 +245,17 @@ export function AppointmentView({
                       <Calendar className="h-8 w-8 text-slate-300" />
                       <p className="font-medium text-slate-700">
                         {subview === "no_slip"
-                          ? "Every picked-up order has an appointment slip"
+                          ? "Every picked-up order has an appointment booked"
                           : subview === "pod_pending"
                           ? "No POD is pending"
                           : "No booked appointments"}
                       </p>
                       <p className="ui-muted">
                         {subview === "no_slip"
-                          ? "Orders land here the moment they are picked up (In Transit) until an appointment slip is uploaded."
+                          ? "Orders land here the moment they are picked up (In Transit) until an appointment date is entered or a slip is uploaded."
                           : subview === "pod_pending"
                           ? "Orders marked delivered without a POD wait here. Uploading the POD marks them Delivered."
-                          : "Orders move here once their appointment slip is uploaded."}
+                          : "Orders move here once an appointment date is entered or a slip is uploaded (the slip is optional)."}
                       </p>
                     </div>
                   </td>

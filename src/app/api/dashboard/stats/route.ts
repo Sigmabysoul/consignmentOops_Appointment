@@ -129,7 +129,7 @@ export async function GET(req: NextRequest) {
 
       groupCount(upcomingWhere),
 
-      // Appointment desk split: picked up without an appointment slip / slip on file
+      // Appointment desk split: not booked (no date, no slip) / booked (date or slip) / POD pending
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_NO_SLIP_CONDITION] } }),
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_HAS_SLIP_CONDITION] } }),
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_POD_PENDING_CONDITION] } }),

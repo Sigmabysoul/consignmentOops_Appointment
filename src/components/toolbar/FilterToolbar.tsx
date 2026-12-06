@@ -62,10 +62,8 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
       overdueLabel: "Picked up before today",
       showUnplanned: false,
       pills: standardPills("Picked up before today"),
-      dateTypes: [
-        { value: "actualPickupDate", label: "Picked up on" },
-        { value: "appointmentDate", label: "Appt date" },
-      ],
+      // Not booked = no appointment date yet, so only the pickup date can filter this list
+      dateTypes: [{ value: "actualPickupDate", label: "Picked up on" }],
     };
   }
   if (view === "appointment" && appt === "pod_pending") {

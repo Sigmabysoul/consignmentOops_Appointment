@@ -61,3 +61,23 @@ describe("Dashboard is the home page", () => {
     }
   });
 });
+
+describe("Appointment booked does not need a slip", () => {
+  it("a date alone, or a slip alone, counts as booked", async () => {
+    const { isAppointmentBooked, APPOINTMENT_NO_SLIP_CONDITION, APPOINTMENT_HAS_SLIP_CONDITION } = await import("../src/lib/order-filters");
+    assert.equal(isAppointmentBooked({ appointmentDate: "2026-12-14T00:00:00.000Z", documents: [] }), true);
+    assert.equal(isAppointmentBooked({ appointmentDate: null, documents: [{ docType: "APPOINTMENT_SLIP" }] }), true);
+    assert.equal(isAppointmentBooked({ appointmentDate: null, documents: [] }), false);
+    // Not booked = no date AND no slip; booked = date OR slip
+    const notBooked = JSON.stringify(APPOINTMENT_NO_SLIP_CONDITION);
+    assert.match(notBooked, /"appointmentDate":null/);
+    const booked = JSON.stringify(APPOINTMENT_HAS_SLIP_CONDITION);
+    assert.match(booked, /"OR":\[\{"appointmentDate":\{"not":null\}\}/);
+  });
+  it("the list is called Not booked everywhere", () => {
+    for (const f of ["src/components/shell/nav-config.ts", "src/app/page.tsx", "src/components/dashboard/DashboardView.tsx", "src/components/appointment/AppointmentView.tsx"]) {
+      const src = fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+      assert.ok(!/no slip"/i.test(src) && !src.includes("no appointment slip\""), `${f} still says "no slip"`);
+    }
+  });
+});

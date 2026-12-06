@@ -67,8 +67,8 @@ export const NAV: NavItem[] = [
     label: "Appointments",
     icon: "calendar",
     children: [
-      { key: "appt-no-slip", label: "Picked up, no slip", target: { view: "appointment", appt: "no_slip" }, count: "appointmentNoSlipCount", alert: true, hint: "Picked up (in transit) but no appointment slip yet" },
-      { key: "appt-booked", label: "Appointment booked", target: { view: "appointment", appt: "booked" }, count: "appointmentBookedCount", hint: "Appointment slip on file" },
+      { key: "appt-no-slip", label: "Not booked", target: { view: "appointment", appt: "no_slip" }, count: "appointmentNoSlipCount", alert: true, hint: "Picked up, no appointment date or slip yet" },
+      { key: "appt-booked", label: "Appointment booked", target: { view: "appointment", appt: "booked" }, count: "appointmentBookedCount", hint: "Appointment date entered or slip on file (slip optional)" },
       { key: "appt-pod", label: "POD pending", target: { view: "appointment", appt: "pod_pending" }, count: "appointmentPodPendingCount", alert: true, hint: "Delivered, proof of delivery still to upload" },
     ],
   },
