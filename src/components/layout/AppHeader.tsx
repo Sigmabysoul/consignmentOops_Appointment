@@ -14,6 +14,7 @@ import {
   Sliders,
   Hourglass,
   Check,
+  FolderLock,
 } from "lucide-react";
 import { SessionUser, ActiveView } from "@/lib/types";
 import { useRouter } from "next/navigation";
@@ -44,6 +45,7 @@ const VIEWS: Array<{ view: ActiveView; label: string; title: string; icon: React
   { view: "booking", label: "Ready to Pickup", title: "Fully packed orders: book the truck and set the planned pickup date", icon: Truck },
   { view: "appointment", label: "Appointment", title: "Picked-up (in transit) orders: book the delivery appointment", icon: Calendar },
   { view: "kanban", label: "Kanban", title: "Remaining vs gone", icon: Kanban },
+  { view: "vault", label: "Docs Vault", title: "Logistics documents (invoice, label, appointment slip, e-way bill, docket, POD) with LR numbers: open or download", icon: FolderLock },
 ];
 
 interface AppHeaderProps {

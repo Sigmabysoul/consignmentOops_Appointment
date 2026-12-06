@@ -10,6 +10,7 @@ import { UpcomingView } from "@/components/upcoming/UpcomingView";
 import { getDeskDateConfig } from "@/components/toolbar/FilterToolbar";
 import { KanbanView } from "@/components/views/KanbanView";
 import { TimelineView } from "@/components/views/TimelineView";
+import { DocsVaultView } from "@/components/vault/DocsVaultView";
 import { OrderDetailsDrawer, type DrawerFocus } from "@/components/drawer/OrderDetailsDrawer";
 import { FilterToolbar } from "@/components/toolbar/FilterToolbar";
 import { ShippingPresetsModal } from "@/components/presets/ShippingPresetsModal";
@@ -142,7 +143,7 @@ export default function AppointmentDashboard() {
   // Global Keyboard Shortcuts (Alt+1 to Alt+3 for view switching)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const order: ActiveView[] = ["upcoming", "booking", "appointment", "kanban", "timeline"];
+      const order: ActiveView[] = ["upcoming", "booking", "appointment", "kanban", "timeline", "vault"];
       const idx = e.altKey ? Number(e.key) - 1 : -1;
       if (idx >= 0 && idx < order.length) {
         e.preventDefault();
@@ -300,6 +301,11 @@ export default function AppointmentDashboard() {
   const ordersAbort = useRef<AbortController | null>(null);
   const fetchOrders = useCallback((isBackground = false) => {
     if (!currentUser) return;
+    // The Docs Vault loads its own list
+    if (activeView === "vault") {
+      setIsRefreshing(false);
+      return;
+    }
     if (isBackground && ordersAbort.current) return;
     ordersAbort.current?.abort();
     const controller = new AbortController();
@@ -384,8 +390,11 @@ export default function AppointmentDashboard() {
     }
   }, [currentUser, fetchOrders, fetchStats]);
 
+  // The header's Refresh button also reloads the Docs Vault (keeping its filters)
+  const [vaultNonce, setVaultNonce] = useState(0);
   const handleRefresh = useCallback(() => {
     setIsRefreshing(true);
+    setVaultNonce((n) => n + 1);
     fetchOrders();
     fetchStats();
   }, [fetchOrders, fetchStats]);
@@ -531,6 +540,7 @@ export default function AppointmentDashboard() {
       {/* ── Main Workspace ── */}
       <main className="ui-page flex-1 py-4 sm:py-5 flex flex-col gap-4">
         {/* ── Universal Filter & Sorting Toolbar ── */}
+        {activeView !== "vault" && (
         <FilterToolbar
             searchTerm={searchTerm}
             onSearchChange={(val) => {
@@ -587,6 +597,14 @@ export default function AppointmentDashboard() {
             activeView={activeView}
             appointmentSubview={apptView}
           />
+        )}
+
+        {/* Docs Vault: limited, read-only access to logistics documents (open / download, LR number) */}
+        {activeView === "vault" && (
+          <div className="flex-1">
+            <DocsVaultView channel={selectedChannel} refreshKey={vaultNonce} />
+          </div>
+        )}
 
         {/* Upcoming: New / In Processing orders not fully packed yet (read-only forecast) */}
         {activeView === "upcoming" && (

@@ -31,6 +31,7 @@ import {
 import { PlannedPickupCell } from "@/components/booking/PlannedPickupCell";
 import { BookingDetailModal } from "@/components/booking/BookingDetailModal";
 import { OmWhatsAppBookingModal } from "@/components/booking/OmWhatsAppBookingModal";
+import { lrNumberOf } from "@/lib/lr-number";
 import { isAmazonChannel, isFlipkartFbfOrFksb, getSelectableCouriersForChannel, courierOptionLabel } from "@/lib/courier-defaults";
 
 interface BookingViewProps {
@@ -157,6 +158,7 @@ export function BookingView({
                 </th>
                 <th className="ui-th whitespace-nowrap">Destination</th>
                 <th className="ui-th whitespace-nowrap">Courier</th>
+                <th className="ui-th whitespace-nowrap" title="LR / Master AWB Number">LR No.</th>
                 <th className="ui-th whitespace-nowrap text-right">Actions</th>
               </tr>
             </thead>
@@ -164,7 +166,7 @@ export function BookingView({
             <tbody>
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={8}>
                     <div className="ui-empty">
                       <Truck className="h-8 w-8 stroke-[1.5] text-slate-300" />
                       <p className="font-medium text-slate-700">No fully packed orders waiting for pickup</p>
@@ -178,6 +180,7 @@ export function BookingView({
                   const deliveredTo = (order.customData as any)?.deliveredTo || (order.customData as any)?.warehouseAddress || order.client?.address;
                   const destToCopy = deliveredTo || order.warehouseName || "";
                   const isCopiedDest = copiedText === destToCopy;
+                  const lrNumber = lrNumberOf(order);
 
                   // Channel Default Courier Logic (Rules 4, 5, 6)
                   const isAmz = isAmazonChannel(order.channel);
@@ -337,6 +340,27 @@ export function BookingView({
                         </div>
                       </td>
 
+                      {/* LR number (Master AWB), visible without opening the order */}
+                      <td className="ui-td cursor-default" onClick={(e) => e.stopPropagation()}>
+                        {lrNumber ? (
+                          <div className="flex items-center gap-1">
+                            <span className="ui-mono text-[12px] font-semibold text-slate-900" title="LR / Master AWB Number">
+                              {lrNumber}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(lrNumber, "LR Number")}
+                              title="Copy LR Number"
+                              className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                            >
+                              {copiedText === lrNumber ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Not booked</span>
+                        )}
+                      </td>
+
                       {/* Column 6: booking actions */}
                       <td className="ui-td cursor-default text-right" onClick={(e) => e.stopPropagation()}>
                         <div className="flex flex-col items-end gap-1.5">
@@ -347,7 +371,7 @@ export function BookingView({
                             className="ui-btn-primary"
                             title="Opens the order with the cursor in the Master AWB Number field: type it and press Enter to save"
                           >
-                            <span>Enter Master AWB</span>
+                            <span>{lrNumber ? "Edit LR / Master AWB" : "Enter LR / Master AWB"}</span>
                             <ArrowRight className="h-3.5 w-3.5" />
                           </button>
 
