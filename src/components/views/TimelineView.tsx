@@ -3,6 +3,7 @@
 import React from "react";
 import { AppointmentOrder } from "@/lib/types";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
+import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDateDisplay } from "@/lib/date-utils";
 import {
@@ -163,6 +164,7 @@ export function TimelineView({
                       >
                         {order.roPoNumber}
                       </button>
+                      <NeedsApprovalBadge summary={order.pendingApproval} />
                     </div>
                     <ChannelBadge channel={order.channel} size="sm" />
                   </div>

@@ -18,6 +18,7 @@ import { invoicePoMismatch, readTaxInvoiceText, looksLikeTaxInvoice } from "@/li
 import { pdfToLayoutText } from "@/lib/server/pdf-text";
 import { syncInvoiceFromDocuments } from "@/lib/server/invoice-sync";
 import { ewayBillNumberOnFile, mentionsEwayBill, readEwayBillText } from "@/lib/eway-bill-reader";
+import { withJuniorReview } from "@/lib/junior-review-route";
 
 export const dynamic = "force-dynamic";
 
@@ -113,7 +114,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
  *   AWBs for BoxTrace / reads the appointment ID, date and slot (see handOffToMainApp).
  * POD goes through Mark Delivered, never through this route.
  */
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await getSessionUser(req);
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -514,3 +515,10 @@ async function handOffToMainApp(params: {
   }
   return { ok: true, data };
 }
+
+/** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
+export const POST = withJuniorReview(postHandler, (body) => {
+  const doc = body?.document;
+  const slot = String(doc?.slot || "document").replace(/_/g, " ").toLowerCase();
+  return { label: `Uploaded ${slot}`, detail: doc?.fileName || null };
+});

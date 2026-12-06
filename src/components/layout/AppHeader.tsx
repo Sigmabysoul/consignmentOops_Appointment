@@ -15,6 +15,7 @@ import {
   Hourglass,
   Check,
   FileText,
+  ShieldCheck,
 } from "lucide-react";
 import { SessionUser, ActiveView } from "@/lib/types";
 import { useRouter } from "next/navigation";
@@ -108,10 +109,30 @@ export function AppHeader({
     }
   };
 
+  // Logistics team level (consignment app → Admin → Users → Logistics role)
+  const globals = user.globalPermissions || [];
+  const isSenior = globals.includes("logistics.senior");
+  const isJunior = !isSenior && globals.includes("logistics.junior");
+  const [pendingApprovals, setPendingApprovals] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isSenior || isRefreshing) return;
+    let cancelled = false;
+    fetch("/api/approvals/summary")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data && typeof data.pending === "number") setPendingApprovals(data.pending);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isSenior, isRefreshing]);
+
   const deskCount = (user.permissions || []).filter((p) => p.actions.includes("logistics.desk")).length;
-  const roleDisplay = user.department
-    ? `${user.department} · ${deskCount === 1 ? "1 platform" : `${deskCount} platforms`}`
-    : deskCount === 1 ? "1 platform" : `${deskCount} platforms`;
+  const levelDisplay = isSenior ? "Senior logistics" : isJunior ? "Junior logistics" : null;
+  const roleDisplay = [levelDisplay ?? user.department, deskCount === 1 ? "1 platform" : `${deskCount} platforms`]
+    .filter(Boolean)
+    .join(" · ");
 
   const userInitials = (user.name || user.username || "U")
     .substring(0, 2)
@@ -225,6 +246,23 @@ export function AppHeader({
         </nav>
 
         <div className="flex items-center gap-1.5">
+          {isSenior && (
+            <Link
+              href="/approvals"
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition ${
+                pendingApprovals
+                  ? "border-amber-200 bg-amber-300 text-amber-950 hover:bg-amber-200"
+                  : "border-white/25 bg-white/15 text-white hover:bg-white/25"
+              }`}
+              title="Junior logistics changes waiting for your approval"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              <span className="hidden md:inline">Approvals</span>
+              {typeof pendingApprovals === "number" && pendingApprovals > 0 && (
+                <span className="rounded-full bg-amber-950 px-1.5 text-[10px] tabular-nums text-amber-100">{pendingApprovals}</span>
+              )}
+            </Link>
+          )}
           {onRefresh && (
             <button
               type="button"
@@ -263,12 +301,35 @@ export function AppHeader({
                     <Shield className="h-3 w-3 text-violet-600" />
                     <span>{roleDisplay}</span>
                   </div>
+                  {isJunior && (
+                    <div className="mt-1.5 text-[10.5px] leading-snug text-amber-700">
+                      Your changes are saved and marked &ldquo;Needs approval&rdquo; until the senior logistics manager approves them.
+                    </div>
+                  )}
                 </div>
                 {/* Workspace Tools (same place as the main app's user menu) */}
                 <div className="px-3.5 pt-2 pb-1 flex items-center justify-between">
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Workspace Tools</span>
                 </div>
                 <div className="px-1.5 pb-1">
+                  {isSenior && (
+                    <Link
+                      href="/approvals"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="group flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-emerald-50/70 text-xs text-slate-700 transition"
+                    >
+                      <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-900 group-hover:text-emerald-700 block leading-tight">Change approvals</span>
+                          {typeof pendingApprovals === "number" && pendingApprovals > 0 && (
+                            <span className="text-[9px] px-1 rounded bg-amber-100 text-amber-800 font-bold">{pendingApprovals} PENDING</span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-slate-500 line-clamp-1">Approve or roll back junior logistics changes</span>
+                      </div>
+                    </Link>
+                  )}
                   <Link
                     href="/documents"
                     onClick={() => setUserMenuOpen(false)}

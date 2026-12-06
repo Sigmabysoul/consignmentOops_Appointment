@@ -8,6 +8,7 @@ import {
 } from "@/lib/types";
 import { BoxDimensionCopyHelper } from "@/components/booking/BoxDimensionCopyHelper";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
+import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ConsignmentStatusStack } from "@/components/booking/ConsignmentStatusStack";
 import { useToast } from "@/components/ui/Toast";
@@ -210,6 +211,7 @@ export function BookingView({
                             >
                               {order.roPoNumber}
                             </button>
+                            <NeedsApprovalBadge summary={order.pendingApproval} />
                             <button
                               type="button"
                               onClick={(e) => {

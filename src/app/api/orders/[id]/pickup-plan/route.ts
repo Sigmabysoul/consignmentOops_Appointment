@@ -4,6 +4,8 @@ import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hasInTransitMarker, isClosedOrder, isVisibleInAppointmentApp } from "@/lib/order-filters";
 import { getPickupPlansMap, parsePlannedPickupInput, setPlannedPickupDate } from "@/lib/pickup-plan";
+import { isJuniorLogistics } from "@/lib/permissions";
+import { recordJuniorChanges } from "@/lib/change-approvals";
 
 export const dynamic = "force-dynamic";
 
@@ -60,11 +62,29 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: "Planned pickup date is not a valid date." }, { status: 400 });
     }
 
+    const junior = isJuniorLogistics(user);
+    const before = junior ? (await getPickupPlansMap([id])).get(id)?.plannedPickupDate ?? null : null;
     const result = await setPlannedPickupDate(id, date, {
       reason: typeof body?.reason === "string" ? body.reason : null,
       changedBy: user.name || user.username,
     });
-    return NextResponse.json({ orderId: id, ...result });
+    if (junior && result.changed) {
+      // Junior logistics manager: the new date stands, marked "Needs approval" for the senior.
+      try {
+        await recordJuniorChanges(user, order, [
+          {
+            kind: "PICKUP_PLAN",
+            field: "plannedPickupDate",
+            label: before ? "Planned pickup date (rescheduled)" : "Planned pickup date",
+            oldValue: before,
+            newValue: date,
+          },
+        ]);
+      } catch (err: any) {
+        console.warn("[ChangeApproval] pickup plan record failed:", err?.message || err);
+      }
+    }
+    return NextResponse.json({ orderId: id, ...result, ...(junior && result.changed ? { needsApproval: true } : {}) });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message || "Failed to save planned pickup date" }, { status: 500 });
   }

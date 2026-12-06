@@ -22,6 +22,7 @@ import { BookingDetailModal } from "@/components/booking/BookingDetailModal";
 import { AppointmentOrder, CourierPresetItem } from "@/lib/types";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
+import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
 import { formatDateDisplay, formatDateTimeDisplay, formatDateInputValue } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
 import { BoxDimensionCopyHelper } from "@/components/booking/BoxDimensionCopyHelper";
@@ -34,6 +35,7 @@ import { MarkDeliveredModal } from "@/components/delivery/MarkDeliveredModal";
 import { OrderDocumentsSection } from "@/components/drawer/OrderDocumentsSection";
 import { ShiprocketDrawerSection } from "@/components/shiprocket/ShiprocketDrawerSection";
 import { hasPodOnRecord } from "@/lib/pod";
+import { formatApprovalValue } from "@/lib/change-approvals-state";
 
 /** Where the drawer opens: the Master AWB field (focused, ready to type) or the Documents tab. */
 export type DrawerFocus = "masterAwb" | "documents";
@@ -207,7 +209,10 @@ export function OrderDetailsDrawer({
         throw new Error(errorMsg);
       }
 
-      showToast("Logistics information updated successfully", "success");
+      showToast(
+        data.needsApproval ? "Saved: marked “Needs approval” for the senior logistics manager" : "Logistics information updated successfully",
+        data.needsApproval ? "info" : "success"
+      );
       if (Array.isArray(data.warnings)) data.warnings.forEach((w: string) => showToast(w, "info"));
       onOrderUpdated();
 
@@ -260,6 +265,20 @@ export function OrderDetailsDrawer({
               <div className="mt-0.5 flex flex-wrap items-center gap-2">
                 <span className="ui-mono truncate text-lg font-semibold tracking-tight text-slate-900">{order.roPoNumber}</span>
                 <ChannelBadge channel={order.channel} />
+                <NeedsApprovalBadge
+                  size="md"
+                  summary={
+                    detailedOrder?.pendingApprovals
+                      ? detailedOrder.pendingApprovals.length
+                        ? {
+                            count: detailedOrder.pendingApprovals.length,
+                            requestedBy: Array.from(new Set(detailedOrder.pendingApprovals.map((a) => a.requestedByName || "?"))),
+                            latestAt: detailedOrder.pendingApprovals[0].requestedAt,
+                          }
+                        : null
+                      : order.pendingApproval
+                  }
+                />
               </div>
               <div className="ui-muted mt-0.5 truncate">
                 {order.client?.name ? `${order.client.name} · ` : ""}
@@ -294,6 +313,34 @@ export function OrderDetailsDrawer({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto bg-slate-50/70">
+          {detailedOrder?.pendingApprovals && detailedOrder.pendingApprovals.length > 0 && (
+            <div className="mx-5 mt-4 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                Needs approval · waiting for the senior logistics manager
+              </div>
+              <ul className="mt-1.5 space-y-1">
+                {detailedOrder.pendingApprovals.slice(0, 8).map((a) => (
+                  <li key={a.id} className="text-[11.5px] leading-snug text-amber-950">
+                    <span className="font-semibold">{a.label}</span>
+                    {a.kind !== "ACTION" ? (
+                      <>
+                        {": "}
+                        <span className="text-amber-800/80 line-through">{formatApprovalValue(a.field, a.oldValue)}</span>
+                        {" → "}
+                        <span className="font-semibold">{formatApprovalValue(a.field, a.newValue)}</span>
+                      </>
+                    ) : a.newValue ? (
+                      <span className="text-amber-800/80">: {String(a.newValue)}</span>
+                    ) : null}
+                    <span className="text-amber-700/70"> · {a.requestedByName || "?"}, {formatDateTimeDisplay(a.requestedAt)}</span>
+                  </li>
+                ))}
+                {detailedOrder.pendingApprovals.length > 8 && (
+                  <li className="text-[11px] text-amber-700">+{detailedOrder.pendingApprovals.length - 8} more on the Approvals page</li>
+                )}
+              </ul>
+            </div>
+          )}
           {activeTab === "edit" ? (
             <form onSubmit={handleSave} className="flex min-h-full flex-col">
               <div className="flex-1 space-y-4 p-5">

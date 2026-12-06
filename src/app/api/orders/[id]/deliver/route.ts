@@ -15,6 +15,7 @@ import { parseDateInput, istDayStart } from "@/lib/date-utils";
 import { extractBoxDimensionGroups } from "@/lib/dimension-helper";
 import { MAX_POD_BYTES, POD_ACCEPTED_EXTENSIONS, POD_DOC_TYPE, PodRecord, isAcceptedPodFile } from "@/lib/pod";
 import { ORDERED_ITEMS } from "@/lib/order-item-order";
+import { withJuniorReview } from "@/lib/junior-review-route";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +54,7 @@ function deliverRefusal(order: OrderStageFields & { isDeleted?: boolean | null }
  *   Transit tab) with the delivery date recorded, and becomes Delivered when the POD is uploaded,
  *   here (same call with the file) or in the main app.
  */
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await getSessionUser(req);
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -250,3 +251,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Failed to mark delivered" }, { status: 500 });
   }
 }
+
+/** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
+export const POST = withJuniorReview(postHandler, (body) => ({
+  label: "Marked delivered",
+  detail: body?.order?.status ? `Status: ${body.order.status}` : null,
+}));

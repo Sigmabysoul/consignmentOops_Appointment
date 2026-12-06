@@ -3,6 +3,7 @@
 import React from "react";
 import { AppointmentOrder } from "@/lib/types";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
+import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
 import { ConsignmentStatusStack } from "@/components/booking/ConsignmentStatusStack";
 import { getOrderTone } from "@/lib/order-tone";
 import { formatDateDisplay } from "@/lib/date-utils";
@@ -91,6 +92,7 @@ export function UpcomingView({
                     <td className="ui-td" style={{ boxShadow: `inset 4px 0 0 ${getOrderTone(order as any).tone.accent}` }}>
                       <div className="flex min-w-[160px] flex-col gap-1.5">
                         <span className="ui-mono text-[13px] font-semibold text-slate-900">{order.roPoNumber}</span>
+                        <NeedsApprovalBadge summary={order.pendingApproval} />
                         <div className="flex flex-wrap items-center gap-1.5">
                           <ChannelBadge channel={order.channel} size="sm" />
                           {order.invoiceNo && <span className="ui-mono text-[11px] text-slate-400">Inv {order.invoiceNo}</span>}

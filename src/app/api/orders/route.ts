@@ -33,6 +33,7 @@ import {
 import { getIstQuickDateWindows, istDayRangeFromInput } from "@/lib/date-utils";
 import { ORDER_ITEMS_ORDER_BY } from "@/lib/order-item-order";
 import { getAllPlannedOrderIds, getOrderIdsWithPlanInRange, getPickupPlansMap } from "@/lib/pickup-plan";
+import { getPendingApprovalsMap } from "@/lib/change-approvals";
 
 /** Kanban loads each column separately (no 100-row page cap); each column shows at most this many cards. */
 const KANBAN_COLUMN_LIMIT = 200;
@@ -387,7 +388,7 @@ export async function GET(req: NextRequest) {
     const orderIds = orders.map((o) => o.id);
     const dispatchedIds = orders.filter((o) => hasInTransitMarker(o)).map((o) => o.id);
     const planIds = tab === "appointment" ? [] : orders.filter((o) => !hasInTransitMarker(o)).map((o) => o.id);
-    const [notesMap, plansMap, dispatchHistory, dispatchAudits] = await Promise.all([
+    const [notesMap, plansMap, dispatchHistory, dispatchAudits, approvalsMap] = await Promise.all([
       getAppointmentNotesMap(orderIds),
       planIds.length ? getPickupPlansMap(planIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof getPickupPlansMap>>),
       // Actual pickup = the dispatch event recorded by the main app (status -> In Transit, or pickupDone)
@@ -409,6 +410,8 @@ export async function GET(req: NextRequest) {
             select: { orderId: true, action: true, fieldChanged: true, newValue: true, timestamp: true },
           })
         : Promise.resolve([] as Array<{ orderId: string | null; action: string; fieldChanged: string | null; newValue: string | null; timestamp: Date }>),
+      // Junior changes waiting for the senior logistics manager ("Needs approval")
+      getPendingApprovalsMap(orderIds),
     ]);
     const actualPickupById = new Map<string, Date | null>();
     for (const id of dispatchedIds) {
@@ -452,6 +455,7 @@ export async function GET(req: NextRequest) {
         hasAppointmentSlip: hasAppointmentSlip({ documents }),
         actualPickupDate: actualPickup ? actualPickup.toISOString() : null,
         pickupPlan: plansMap.get(order.id) ?? null,
+        pendingApproval: approvalsMap.get(order.id) ?? null,
         courierPartner: effectiveCourier,
         boxDimensionGroups,
         trackingLink: order.trackingLink || null, // No automatic external URL generation

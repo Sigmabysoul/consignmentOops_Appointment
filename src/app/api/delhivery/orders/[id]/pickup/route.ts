@@ -14,6 +14,7 @@ import {
   todayIstIso,
   updateDelhivery,
 } from "@/lib/delhivery-orders";
+import { withJuniorReview } from "@/lib/junior-review-route";
 
 export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
@@ -28,7 +29,7 @@ const NOT_SENT_KINDS = new Set(["invalid_input", "config", "booking_disabled", "
  * row lock before the call, so a double click or a second tab is refused. A call whose outcome
  * is unknown (timeout after sending) needs `override: true` from an ADMIN to be retried.
  */
-export async function POST(req: NextRequest, { params }: Params) {
+async function postHandler(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const ctx = await loadDelhiveryOrder(req, id, "courier.book");
   if (ctx instanceof NextResponse) return ctx;
@@ -97,7 +98,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 }
 
 /** DELETE /api/delhivery/orders/:id/pickup */
-export async function DELETE(req: NextRequest, { params }: Params) {
+async function deleteHandler(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const ctx = await loadDelhiveryOrder(req, id, "courier.book");
   if (ctx instanceof NextResponse) return ctx;
@@ -125,3 +126,9 @@ export async function DELETE(req: NextRequest, { params }: Params) {
     return delhiveryErrorResponse(err, "pickup cancel");
   }
 }
+
+/** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
+export const POST = withJuniorReview(postHandler, { label: "Delhivery pickup requested" });
+
+/** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
+export const DELETE = withJuniorReview(deleteHandler, { label: "Delhivery pickup cancelled" });

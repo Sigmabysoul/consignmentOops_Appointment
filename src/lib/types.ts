@@ -1,4 +1,5 @@
 import type { PickupPlan } from "@/lib/pickup-plan-state";
+import type { ChangeApproval, PendingApprovalSummary } from "@/lib/change-approvals-state";
 
 
 export interface SessionUser {
@@ -94,6 +95,10 @@ export interface AppointmentOrder {
   actualPickupDate?: string | null;
   /** Plan v3: planned pickup date kept by this app only (never the main app's pickupDate). */
   pickupPlan?: PickupPlan | null;
+  /** Junior logistics changes on this order waiting for the senior ("Needs approval"). */
+  pendingApproval?: PendingApprovalSummary | null;
+  /** Drawer only: the pending changes themselves. */
+  pendingApprovals?: ChangeApproval[];
   client?: {
     id: string;
     name: string;

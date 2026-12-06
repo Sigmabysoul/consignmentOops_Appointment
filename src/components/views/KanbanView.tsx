@@ -5,6 +5,7 @@ import React, { useState } from "react";
 import { getOrderTone } from "@/lib/order-tone";
 import { AppointmentOrder } from "@/lib/types";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
+import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
 import { formatDateDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
 import { MarkDeliveredModal } from "@/components/delivery/MarkDeliveredModal";
@@ -256,6 +257,7 @@ export function KanbanView({
                               {order.roPoNumber}
                             </div>
                             <ChannelBadge channel={order.channel} size="sm" />
+                            <NeedsApprovalBadge summary={order.pendingApproval} />
                           </div>
 
                           <div className="-mr-1 -mt-1 flex shrink-0 items-center">

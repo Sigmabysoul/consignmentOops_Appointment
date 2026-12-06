@@ -13,6 +13,7 @@ import {
   updateDelhivery,
 } from "@/lib/delhivery-orders";
 import { withoutShippingLabelBarcodes } from "@/lib/courier-booking-guards";
+import { withJuniorReview } from "@/lib/junior-review-route";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
  * Cancels the LR with Delhivery. ADMIN only, and the LR number must be re-typed.
  * Delhivery allows this only while Manifested / In Transit / Pending / Open / Scheduled.
  */
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await loadDelhiveryOrder(req, id, "courier.book");
   if (ctx instanceof NextResponse) return ctx;
@@ -57,3 +58,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return delhiveryErrorResponse(err, "LR cancel");
   }
 }
+
+/** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
+export const POST = withJuniorReview(postHandler, { label: "Delhivery booking cancelled" });

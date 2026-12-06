@@ -12,6 +12,7 @@ import {
   todayIstIso,
   updateDelhivery,
 } from "@/lib/delhivery-orders";
+import { withJuniorReview } from "@/lib/junior-review-route";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
  * Books the last-mile delivery appointment and mirrors date/slot onto the order so the
  * Appointment Desk shows it.
  */
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await loadDelhiveryOrder(req, id, "courier.book");
   if (ctx instanceof NextResponse) return ctx;
@@ -74,3 +75,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return delhiveryErrorResponse(err, "appointment");
   }
 }
+
+/** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
+export const POST = withJuniorReview(postHandler, { label: "Delhivery appointment booked" });

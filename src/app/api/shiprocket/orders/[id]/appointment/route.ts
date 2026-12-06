@@ -11,6 +11,7 @@ import {
   shiprocketErrorResponse,
   updateShiprocket,
 } from "@/lib/shiprocket-orders";
+import { withJuniorReview } from "@/lib/junior-review-route";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
  * Body: { start: "YYYY-MM-DDTHH:MM", end: "YYYY-MM-DDTHH:MM", poExpiryDate?: "YYYY-MM-DD" }
  * Sends the delivery appointment to Shiprocket and mirrors date + slot onto the order.
  */
-export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function postHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const ctx = await loadShiprocketOrder(req, id, "courier.book");
   if (ctx instanceof NextResponse) return ctx;
@@ -59,3 +60,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return shiprocketErrorResponse(err, "appointment");
   }
 }
+
+/** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
+export const POST = withJuniorReview(postHandler, { label: "Shiprocket appointment booked" });

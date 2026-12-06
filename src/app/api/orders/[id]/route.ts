@@ -21,6 +21,8 @@ import {
 } from "@/lib/appointment-notes";
 import { hasPodOnRecord } from "@/lib/pod";
 import { ORDERED_ITEMS } from "@/lib/order-item-order";
+import { isJuniorLogistics } from "@/lib/permissions";
+import { recordJuniorChanges, getPendingApprovalsForOrder, type ChangeInput } from "@/lib/change-approvals";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +41,7 @@ export async function GET(
 
     const { id } = await params;
 
-    const [order, personalNoteItem] = await Promise.all([
+    const [order, personalNoteItem, pendingApprovals] = await Promise.all([
       db.consignmentOrder.findUnique({
         where: { id },
         include: {
@@ -56,6 +58,7 @@ export async function GET(
         },
       }),
       getSingleAppointmentNote(id),
+      getPendingApprovalsForOrder(id),
     ]);
 
     if (!order || !isVisibleInAppointmentApp(order) || !canSeeOrder(user, order.channel)) {
@@ -72,6 +75,7 @@ export async function GET(
         personalNote: personalNoteItem?.note || null,
         personalNoteUpdatedAt: personalNoteItem?.updatedAt ? personalNoteItem.updatedAt.toISOString() : null,
         personalNoteUpdatedBy: personalNoteItem?.updatedBy || null,
+        pendingApprovals,
       },
     });
   } catch (error: any) {
@@ -437,6 +441,8 @@ export async function PATCH(
       }
 
       // Handle isolated personal notes (safely self-healing)
+      const junior = isJuniorLogistics(user);
+      const previousNote = junior && hasPersonalNoteUpdate ? (await getSingleAppointmentNote(id, tx))?.note ?? null : null;
       let activePersonalNote: any = null;
       if (hasPersonalNoteUpdate) {
         const noteStr = body.personalNote ? String(body.personalNote).trim() : "";
@@ -493,6 +499,33 @@ export async function PATCH(
         });
       }
 
+      // Junior logistics manager: every change is kept as "Needs approval" for the senior,
+      // in this same transaction (no change without its approval record).
+      if (junior) {
+        const changes: ChangeInput[] = [];
+        for (const [field, value] of Object.entries(dataToUpdate)) {
+          if (field === "updatedAt" || field === "customData") continue;
+          const before = (existing as Record<string, any>)[field] ?? null;
+          const same =
+            before instanceof Date || value instanceof Date
+              ? (before ? new Date(before).getTime() : null) === (value ? new Date(value).getTime() : null)
+              : before === value;
+          if (!same) changes.push({ kind: "FIELD", field, oldValue: before, newValue: value });
+        }
+        const invoiceEntry = auditEntries.find((e) => e.field === "invoiceValue");
+        if (invoiceEntry) {
+          const before = ((existing.customData as Record<string, any>) || {}).invoiceValue ?? null;
+          changes.push({ kind: "FIELD", field: "invoiceValue", oldValue: before === null ? null : Number(before), newValue: customPatch.invoiceValue ?? null });
+        }
+        if (hasPersonalNoteUpdate) {
+          const nextNote = activePersonalNote?.note ?? null;
+          if ((previousNote || null) !== (nextNote || null)) {
+            changes.push({ kind: "NOTE", field: "personalNote", oldValue: previousNote, newValue: nextNote });
+          }
+        }
+        await recordJuniorChanges(user, existing, changes, tx);
+      }
+
       return {
         unchanged: false as const,
         order: {
@@ -516,10 +549,12 @@ export async function PATCH(
       );
       if (warning) warnings.push(warning);
     }
+    const needsApproval = isJuniorLogistics(user);
     return NextResponse.json({
       success: true,
-      order: outcome.order,
-      message: "Order updated successfully",
+      order: { ...outcome.order, pendingApprovals: await getPendingApprovalsForOrder(id) },
+      message: needsApproval ? "Saved: needs approval by the senior logistics manager" : "Order updated successfully",
+      ...(needsApproval ? { needsApproval: true } : {}),
       ...(warnings.length > 0 ? { warnings } : {}),
     });
   } catch (error: any) {

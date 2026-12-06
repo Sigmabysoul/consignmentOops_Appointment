@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { BoxDimensionGroup, formatCbm, formatTabSeparatedBoxRow, summarizeCartons } from "@/lib/dimension-helper";
 import { formatDecimalNumber } from "@/lib/courier-defaults";
-import { Copy, Check, Layers, ArrowRight } from "lucide-react";
+import { Copy, Check, Layers, ArrowRight, ChevronDown, ChevronRight, AlertTriangle } from "lucide-react";
 
 interface BoxDimensionCopyHelperProps {
   groups: BoxDimensionGroup[];
@@ -67,6 +67,8 @@ export function BoxDimensionCopyHelper({
   wide = false,
   orderNumber,
 }: BoxDimensionCopyHelperProps) {
+  // Table cell: collapsed to the order totals by default; the per-size rows open on demand.
+  const [expanded, setExpanded] = useState(false);
   // State tracking which field was just copied: `${groupId}-${fieldKey}`
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -161,8 +163,80 @@ export function BoxDimensionCopyHelper({
 
   // COMPACT TABLE CELL MODE (Used in Booking Table view)
   if (compact) {
+    const sizeCount = groups.length;
+    const single = sizeCount === 1 ? groups[0] : null;
+    const totals: { key: string; label: string; display: string; value: string | number | null; title: string }[] = [
+      { key: "total-boxes", label: "Boxes", display: String(summary.totalBoxes), value: summary.totalBoxes, title: "Click to copy the total box count" },
+      {
+        key: "total-weight",
+        label: "Wt",
+        display: summary.totalWeightKg !== null ? `${formatDecimalNumber(summary.totalWeightKg)} kg` : "pending",
+        value: summary.totalWeightKg !== null ? formatDecimalNumber(summary.totalWeightKg) : null,
+        title: "Click to copy the total weight (kg)",
+      },
+      {
+        key: "total-cbm",
+        label: "CBM",
+        display: summary.totalCbm !== null ? summary.totalCbm.toFixed(3) : "pending",
+        value: summary.totalCbm !== null ? summary.totalCbm.toFixed(3) : null,
+        title: "Click to copy the total volume (CBM)",
+      },
+    ];
+
     return (
-      <div className="space-y-2">
+      <div className="min-w-[190px] max-w-[230px] space-y-1.5">
+        {/* Summary: always visible */}
+        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-1.5">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            title={expanded ? "Hide the box sizes" : "Show every box size with 1-click copy"}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left transition hover:bg-white"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-slate-800">
+              {expanded ? <ChevronDown className="h-3.5 w-3.5 text-violet-600" /> : <ChevronRight className="h-3.5 w-3.5 text-violet-600" />}
+              <span className="tabular-nums">
+                {summary.totalBoxes} box{summary.totalBoxes === 1 ? "" : "es"}
+              </span>
+            </span>
+            <span className="text-[10.5px] font-medium text-slate-500">
+              {single
+                ? `${single.lengthCm ?? "?"}×${single.widthCm ?? "?"}×${single.heightCm ?? "?"}`
+                : `${sizeCount} sizes`}
+            </span>
+          </button>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {totals.map((t) => {
+              const copied = copiedKey === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  disabled={t.value === null}
+                  onClick={() => copyToClipboard(t.value, t.key)}
+                  title={t.value === null ? `${t.label} not recorded yet` : t.title}
+                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] transition disabled:cursor-default disabled:opacity-60 ${
+                    t.value === null ? "border-slate-200 bg-white text-slate-500" : `cursor-pointer ${chipState(copied, false)}`
+                  }`}
+                >
+                  <span className={copied ? "text-emerald-100" : "text-slate-400"}>{t.label}</span>
+                  <span className="font-mono font-semibold tabular-nums">{t.display}</span>
+                  {copied && <Check className="h-3 w-3" />}
+                </button>
+              );
+            })}
+          </div>
+          {!summary.allDimensionsKnown && (
+            <div className="mt-1 flex items-center gap-1 px-1 text-[10.5px] font-medium text-amber-700">
+              <AlertTriangle className="h-3 w-3" /> Some sizes missing
+            </div>
+          )}
+        </div>
+
+        {/* Per-size rows: open on demand */}
+        {expanded && (
+      <div className="space-y-2 pl-1">
         {groups.map((g, idx) => {
           const tsvKey = `${g.id}-tsv`;
           const chips: { field: CopyField; label: string; display: React.ReactNode; value: number | string | null; title: string }[] = [
@@ -237,12 +311,7 @@ export function BoxDimensionCopyHelper({
             </div>
           );
         })}
-        {summary.totalBoxes > 0 && (
-          <div className="border-t border-slate-100 pt-1.5 text-[11px] font-medium tabular-nums text-slate-500">
-            Total: {summary.totalBoxes} box{summary.totalBoxes > 1 ? "es" : ""}
-            {summary.totalWeightKg !== null ? ` · ${formatDecimalNumber(summary.totalWeightKg)} kg` : ""}
-            {summary.totalCbm !== null ? ` · ${formatCbm(summary.totalCbm)}` : ""}
-          </div>
+      </div>
         )}
       </div>
     );

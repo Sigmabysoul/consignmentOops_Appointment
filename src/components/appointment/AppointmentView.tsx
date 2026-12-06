@@ -9,6 +9,7 @@ import {
   CourierPresetItem,
 } from "@/lib/types";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
+import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDateDisplay, formatDateInputValue, formatDateTimeDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
@@ -275,6 +276,7 @@ export function AppointmentView({
                         <div className="space-y-1.5">
                           <div className="flex items-center gap-1">
                             <span className="ui-mono text-[13px] font-semibold text-slate-900">{order.roPoNumber}</span>
+                            <NeedsApprovalBadge summary={order.pendingApproval} />
                             <button
                               type="button"
                               onClick={() => handleCopy(order.roPoNumber, "RO/PO Number")}

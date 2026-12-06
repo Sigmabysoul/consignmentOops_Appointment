@@ -31,6 +31,7 @@ import {
   otherCarrierRefusal,
   withShippingLabelBarcodes,
 } from "@/lib/courier-booking-guards";
+import { withJuniorReview } from "@/lib/junior-review-route";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +52,7 @@ const NOT_SENT_KINDS = new Set(["invalid_input", "config", "booking_disabled", "
  * resubmitting requires `override: true` from an ADMIN.
  * Only orders on the Booking desk can be booked, and never while Shiprocket holds a live booking.
  */
-export async function POST(req: NextRequest, { params }: Params) {
+async function postHandler(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const ctx = await loadDelhiveryOrder(req, id, "courier.book");
   if (ctx instanceof NextResponse) return ctx;
@@ -253,3 +254,6 @@ export async function GET(req: NextRequest, { params }: Params) {
     return delhiveryErrorResponse(err, "manifest status");
   }
 }
+
+/** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
+export const POST = withJuniorReview(postHandler, { label: "Delhivery booking created (manifest)" });

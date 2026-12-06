@@ -8,6 +8,19 @@ import {
 } from "@/lib/appointment-notes";
 import { db } from "@/lib/db";
 import { isVisibleInAppointmentApp } from "@/lib/order-filters";
+import { isJuniorLogistics } from "@/lib/permissions";
+import { recordJuniorChanges } from "@/lib/change-approvals";
+
+/** Junior logistics manager: a note change is kept as "Needs approval". Never fails the request. */
+async function recordNoteChange(user: Parameters<typeof recordJuniorChanges>[0], id: string, before: string | null, after: string | null) {
+  if ((before || null) === (after || null)) return;
+  try {
+    const order = await db.consignmentOrder.findUnique({ where: { id }, select: { id: true, channel: true, roPoNumber: true } });
+    if (order) await recordJuniorChanges(user, order, [{ kind: "NOTE", field: "personalNote", oldValue: before, newValue: after }]);
+  } catch (err: any) {
+    console.warn("[ChangeApproval] note record failed:", err?.message || err);
+  }
+}
 
 /** Notes exist only for orders this app can see (hidden orders → 404, like every order route). */
 async function isOrderVisible(id: string, user: PermissionHolder): Promise<boolean> {
@@ -74,9 +87,11 @@ export async function POST(
     }
     const body = await req.json();
     const noteContent = body.note !== undefined ? String(body.note).trim() : "";
+    const before = isJuniorLogistics(user) ? (await getSingleAppointmentNote(id))?.note ?? null : null;
 
     if (!noteContent) {
       await deleteSingleAppointmentNote(id);
+      if (isJuniorLogistics(user)) await recordNoteChange(user, id, before, null);
       return NextResponse.json({
         success: true,
         orderId: id,
@@ -90,6 +105,7 @@ export async function POST(
       noteContent,
       user.name || user.username
     );
+    if (isJuniorLogistics(user)) await recordNoteChange(user, id, before, saved?.note || noteContent);
 
     return NextResponse.json({
       success: true,
@@ -125,7 +141,9 @@ export async function DELETE(
     if (!(await isOrderVisible(id, user))) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
+    const before = isJuniorLogistics(user) ? (await getSingleAppointmentNote(id))?.note ?? null : null;
     await deleteSingleAppointmentNote(id);
+    if (isJuniorLogistics(user)) await recordNoteChange(user, id, before, null);
 
     return NextResponse.json({ success: true, message: "Personal note removed" });
   } catch (error: any) {

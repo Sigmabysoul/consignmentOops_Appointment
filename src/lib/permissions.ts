@@ -22,7 +22,7 @@ export const APP2_CHANNEL_ACTIONS = [
 ] as const;
 export type App2ChannelAction = (typeof APP2_CHANNEL_ACTIONS)[number];
 
-export const APP2_GLOBAL_PERMISSIONS = ["settings.couriers"] as const;
+export const APP2_GLOBAL_PERMISSIONS = ["settings.couriers", "logistics.junior", "logistics.senior"] as const;
 export type App2GlobalPermission = (typeof APP2_GLOBAL_PERMISSIONS)[number];
 
 export interface PermissionHolder {
@@ -70,6 +70,15 @@ export const canMarkDelivered = (user: PermissionHolder | null | undefined, chan
 export const canOverride = (user: PermissionHolder | null | undefined, channel: unknown) => can(user, channel, "order.override");
 export const canManageLabels = (user: PermissionHolder | null | undefined, channel: unknown) => can(user, channel, "labels.manage");
 export const canManageCouriers = (user: PermissionHolder | null | undefined) => hasGlobal(user, "settings.couriers");
+
+/**
+ * Logistics team levels (granted in the consignment app's Admin → Users → "Logistics role").
+ * A senior reviews the changes juniors make here; a user holding both counts as senior.
+ * Users with neither level are outside the approval flow (their changes are not reviewed).
+ */
+export const isSeniorLogistics = (user: PermissionHolder | null | undefined) => hasGlobal(user, "logistics.senior");
+export const isJuniorLogistics = (user: PermissionHolder | null | undefined) =>
+  hasGlobal(user, "logistics.junior") && !hasGlobal(user, "logistics.senior");
 
 /** Prisma condition limiting orders to the platforms the user may work on in App 2. */
 export function channelScopeWhere(user: PermissionHolder | null | undefined): Prisma.ConsignmentOrderWhereInput {

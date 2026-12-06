@@ -46,7 +46,7 @@ describe("Speed", () => {
 
   it("list: enrichment lookups run in parallel", () => {
     const list = fs.readFileSync("src/app/api/orders/route.ts", "utf8");
-    assert.ok(list.includes("const [notesMap, plansMap, dispatchHistory, dispatchAudits] = await Promise.all(["));
+    assert.ok(list.includes("const [notesMap, plansMap, dispatchHistory, dispatchAudits, approvalsMap] = await Promise.all(["));
   });
 
   it("browser: stale requests are cancelled, polls never stack, search is debounced, polling is 10s / 30s", () => {

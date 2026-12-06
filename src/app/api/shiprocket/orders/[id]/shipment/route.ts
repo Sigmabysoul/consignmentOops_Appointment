@@ -24,6 +24,7 @@ import {
 import { SHIPROCKET_COURIER_NAME, type ShiprocketShipmentRecord } from "@/lib/shiprocket-types";
 import { requireBookingDeskOrder } from "@/lib/courier-booking-desk";
 import { otherCarrierRefusal, withShippingLabelBarcodes } from "@/lib/courier-booking-guards";
+import { withJuniorReview } from "@/lib/junior-review-route";
 
 export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
@@ -64,7 +65,7 @@ const orderFieldsFor = (o: OrderRow, next: ShiprocketShipmentRecord) => {
  * POST /api/shiprocket/orders/:id/shipment — step 2 (books the chosen carrier).
  * Body: { deliveryPartnerId, modeId, ewayBillNo?, remarks?, override? }
  */
-export async function POST(req: NextRequest, { params }: Params) {
+async function postHandler(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const ctx = await loadShiprocketOrder(req, id, "courier.book");
   if (ctx instanceof NextResponse) return ctx;
@@ -173,3 +174,6 @@ export async function GET(req: NextRequest, { params }: Params) {
     return shiprocketErrorResponse(err, "shipment details");
   }
 }
+
+/** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
+export const POST = withJuniorReview(postHandler, { label: "Shiprocket shipment booked" });
