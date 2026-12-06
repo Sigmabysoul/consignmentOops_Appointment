@@ -7,7 +7,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { lrNumberOf } from "../src/lib/lr-number";
 import { VAULT_DOC_TYPES, isVaultDocType } from "../src/lib/docs-vault";
-import { parseUrlViewState } from "../src/lib/url-view-state";
 
 const read = (p: string) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
 
@@ -27,26 +26,41 @@ describe("LR number", () => {
   });
 });
 
-describe("Docs Vault", () => {
+describe("Documents & RO Vault (logistics, read-only copy of the main app's vault)", () => {
   it("serves only logistics document kinds", () => {
     for (const t of ["INVOICE", "SHIPPING_LABEL", "APPOINTMENT_SLIP", "EWAY_BILL", "DOCKET", "POD"]) assert.ok(isVaultDocType(t), t);
     for (const t of ["RO_PO", "PACKAGING_SLIP", "PRODUCT_LABEL", "GRN_REPORT", "", null]) assert.ok(!isVaultDocType(t as any), String(t));
     assert.ok(!VAULT_DOC_TYPES.includes("RO_PO"));
   });
 
-  it("list and file routes check the session, logistics access and platform scope", () => {
+  it("is opened from the user menu (Workspace Tools), like the main app, not as a desk tab", () => {
+    const header = read("src/components/layout/AppHeader.tsx");
+    assert.match(header, /Workspace Tools/);
+    assert.match(header, /href="\/documents"/);
+    assert.match(header, /Documents &amp; RO Vault/);
+    assert.ok(!/view: "vault"/.test(header));
+    assert.ok(fs.existsSync(path.join(__dirname, "..", "src/app/documents/page.tsx")));
+  });
+
+  it("tree and file routes check the session, logistics access and platform scope", () => {
+    const tree = read("src/lib/server/docs-vault-tree.ts");
+    assert.match(tree, /channelScopeWhere\(user\)/);
+    assert.match(tree, /docType: \{ in: VAULT_DOC_TYPES \}/);
+    assert.match(tree, /lrNumberOf\(o\)/);
     const list = read("src/app/api/vault/route.ts");
     assert.match(list, /isLogisticsAuthorized/);
-    assert.match(list, /channelScopeWhere\(user\)/);
-    assert.match(list, /docType: \{ in: docTypes \}/);
     const file = read("src/app/api/vault/[docId]/route.ts");
     assert.match(file, /isLogisticsAuthorized/);
     assert.match(file, /isVaultDocType\(doc\.docType\)/);
     assert.match(file, /canSeeOrder\(user, doc\.order\.channel\)/);
-    assert.match(file, /download/);
+    // Only the main app's own paths are fetched on the user's behalf, never an arbitrary URL
+    assert.match(file, /!doc\.fileUrl\.startsWith\("\/"\) \|\| doc\.fileUrl\.startsWith\("\/\/"\)/);
   });
 
-  it("is a desk reachable by URL", () => {
-    assert.equal(parseUrlViewState("?view=vault").view, "vault");
+  it("the page is read-only (no upload, delete, copy/paste or archive)", () => {
+    const page = read("src/app/documents/page.tsx");
+    for (const forbidden of ["method: \"POST\"", "DELETE_FILE", "COPY_PASTE", "ARCHIVE_OLD", "type=\"file\""]) {
+      assert.ok(!page.includes(forbidden), forbidden);
+    }
   });
 });

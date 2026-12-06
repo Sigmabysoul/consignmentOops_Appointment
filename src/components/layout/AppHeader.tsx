@@ -14,10 +14,11 @@ import {
   Sliders,
   Hourglass,
   Check,
-  FolderLock,
+  FileText,
 } from "lucide-react";
 import { SessionUser, ActiveView } from "@/lib/types";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 interface PlatformDef {
   code: string;
@@ -45,7 +46,6 @@ const VIEWS: Array<{ view: ActiveView; label: string; title: string; icon: React
   { view: "booking", label: "Ready to Pickup", title: "Fully packed orders: book the truck and set the planned pickup date", icon: Truck },
   { view: "appointment", label: "Appointment", title: "Picked-up (in transit) orders: book the delivery appointment", icon: Calendar },
   { view: "kanban", label: "Kanban", title: "Remaining vs gone", icon: Kanban },
-  { view: "vault", label: "Docs Vault", title: "Logistics documents (invoice, label, appointment slip, e-way bill, docket, POD) with LR numbers: open or download", icon: FolderLock },
 ];
 
 interface AppHeaderProps {
@@ -255,7 +255,7 @@ export function AppHeader({
             </button>
 
             {userMenuOpen && (
-              <div className="animate-slide-up absolute right-0 z-50 mt-2 w-60 rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl">
+              <div className="animate-slide-up absolute right-0 z-50 mt-2 w-72 rounded-xl border border-slate-200 bg-white py-1.5 text-slate-800 shadow-xl">
                 <div className="border-b border-slate-100 px-3.5 py-2.5">
                   <div className="text-xs font-semibold text-slate-900">{user.name || user.username}</div>
                   <div className="text-[11px] text-slate-500">@{user.username}</div>
@@ -264,7 +264,27 @@ export function AppHeader({
                     <span>{roleDisplay}</span>
                   </div>
                 </div>
-                <div className="px-1.5 py-1">
+                {/* Workspace Tools (same place as the main app's user menu) */}
+                <div className="px-3.5 pt-2 pb-1 flex items-center justify-between">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Workspace Tools</span>
+                </div>
+                <div className="px-1.5 pb-1">
+                  <Link
+                    href="/documents"
+                    onClick={() => setUserMenuOpen(false)}
+                    className="group flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-amber-50/70 text-xs text-slate-700 transition"
+                  >
+                    <FileText className="w-4 h-4 text-amber-600 shrink-0" />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-900 group-hover:text-amber-600 block leading-tight">Documents &amp; RO Vault</span>
+                        <span className="text-[9px] px-1 py-0.2 rounded bg-amber-100 text-amber-800 font-bold">VAULT</span>
+                      </div>
+                      <span className="text-[10px] text-slate-500 line-clamp-1">Logistics documents &amp; LR numbers</span>
+                    </div>
+                  </Link>
+                </div>
+                <div className="border-t border-slate-100 px-1.5 py-1">
                   {onOpenPresets && (
                     <button
                       type="button"

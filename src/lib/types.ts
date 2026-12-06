@@ -162,7 +162,7 @@ export interface DashboardStats {
 }
 
 /** "booking" is the Ready to Pickup desk (id kept so existing links still work). */
-export type ActiveView = "upcoming" | "booking" | "appointment" | "kanban" | "timeline" | "vault";
+export type ActiveView = "upcoming" | "booking" | "appointment" | "kanban" | "timeline";
 export type QuickDatePreset = "all" | "yesterday" | "today" | "tomorrow" | "this_week" | "overdue" | "unplanned";
 export type AppointmentSubview = "no_slip" | "booked" | "pod_pending";
 

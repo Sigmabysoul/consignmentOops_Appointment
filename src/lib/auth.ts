@@ -112,6 +112,17 @@ export async function verifySessionToken(token: string): Promise<SessionUser | n
   }
 }
 
+/**
+ * The raw session token of a request (cookie, else Bearer header). Used only to fetch a file from
+ * the main app on the same user's behalf (both apps verify the same JWT); never sent to the browser.
+ */
+export function getSessionToken(req: { cookies?: any; headers?: any }): string | null {
+  const fromCookie = req.cookies?.get?.(COOKIE_NAME)?.value || req.cookies?.get?.(FALLBACK_COOKIE_NAME)?.value;
+  if (fromCookie) return fromCookie;
+  const auth = req.headers?.get?.("authorization");
+  return auth && auth.startsWith("Bearer ") ? auth.substring(7) : null;
+}
+
 export async function getSessionUser(req?: any): Promise<SessionUser | null> {
   try {
     let token: string | undefined;
