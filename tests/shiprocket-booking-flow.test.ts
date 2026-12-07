@@ -92,6 +92,10 @@ describe("Shiprocket Cargo booking flow (simulated API)", () => {
     assert.equal(body.quotes[0].total, 1834.5);
     const o = await db.consignmentOrder.findUniqueOrThrow({ where: { id: orderId } });
     assert.equal((o.customData as any).shiprocket.quote.weightKg, 25);
+    const sent = calls.filter((c) => c.path === "/api/shipment/charges/");
+    assert.equal(sent.at(-1)!.body.is_appointment_taken, true, "appointment delivery is the default");
+    await POST(post("/api/shiprocket/quote", { orderId, to: { pincode: "560037", city: "Bengaluru", state: "Karnataka" }, packages, invoiceValue: 12000, appointmentDelivery: false }));
+    assert.equal(calls.filter((c) => c.path === "/api/shipment/charges/").at(-1)!.body.is_appointment_taken, false);
   });
 
   it("2. step 1 creates the order once; a second click is refused", async () => {

@@ -14,7 +14,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * POST /api/shiprocket/quote
- * Body: { orderId?, to: { pincode, city, state }, packages: ShiprocketPackage[], invoiceValue }
+ * Body: { orderId?, to: { pincode, city, state }, packages: ShiprocketPackage[], invoiceValue, appointmentDelivery? }
+ * appointmentDelivery defaults to true (the booking desk's default) and adds Shiprocket's appointment charge.
  * Live rates from every serviceable surface carrier, cheapest first. Snapshotted on the order when orderId is given.
  */
 export async function POST(req: NextRequest) {
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest) {
       packages: validatePackages(body.packages || []),
       invoiceValue: Number(Number(body.invoiceValue).toFixed(2)),
       to: { pincode: String(body.to?.pincode || ""), city: String(body.to?.city || ""), state: String(body.to?.state || "") },
+      isAppointmentTaken: body.appointmentDelivery !== false,
     };
     const res = await getCharges(input, config);
     const quotes = mapCharges(res.data);
@@ -51,6 +53,7 @@ export async function POST(req: NextRequest) {
           destinationPin: input.to.pincode,
           weightKg: totalWeightKg(input.packages),
           invoiceValue: input.invoiceValue,
+          appointmentDelivery: input.isAppointmentTaken,
           quotes,
         },
       }));

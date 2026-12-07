@@ -71,6 +71,8 @@ export interface ChargesInput {
   packages: ShiprocketPackage[];
   invoiceValue: number;
   to: { pincode: string; city: string; state: string };
+  /** Ask for appointment-based delivery; the rate calculator only adds `appointment_delivery_charges` when true. */
+  isAppointmentTaken?: boolean;
 }
 
 export function buildChargesBody(input: ChargesInput, sender: ShiprocketSender) {
@@ -94,6 +96,7 @@ export function buildChargesBody(input: ChargesInput, sender: ShiprocketSender) 
     to_state: required(input.to.state, "Destination state"),
     quantity: totalUnits(packages),
     is_cod: false,
+    is_appointment_taken: Boolean(input.isAppointmentTaken),
   };
 }
 

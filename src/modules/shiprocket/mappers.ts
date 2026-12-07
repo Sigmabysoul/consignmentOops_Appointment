@@ -50,6 +50,11 @@ const CHARGE_LABELS: Record<string, string> = {
   rts: "RTS",
   fpl: "FPL",
   min_waybill_charges: "Minimum waybill",
+  odd_size_dimension: "Odd size",
+  special_state_charges: "Special state",
+  csd_delivery_charges: "CSD delivery",
+  mall_delivery_charges: "Mall delivery",
+  other_charges: "Other",
 };
 
 /** POST /api/shipment/charges/ → serviceable carriers, cheapest first. Empty body = none. */
@@ -80,6 +85,7 @@ export function mapCharges(body: unknown): ShiprocketQuote[] {
       ratePerKg: money(w.rate),
       zone: [str(w.sender_zone), str(w.recipient_zone)].filter(Boolean).join(" → ") || null,
       chargeableWeightKg: num(w.chargeable_weight),
+      securedShipment: str(w.secured_shipment)?.toLowerCase() === "yes",
       lines,
       tatDays: int(c.tat),
       pickupDate: dateish(c.pickup_date),

@@ -616,6 +616,7 @@ export function BookingDetailModal({
               weightKg={Number(Number(weightKg).toFixed(2)) || 0}
               invoiceValue={Number(Number(invoiceValue).toFixed(2)) || 0}
               stateLabel={state}
+              appointmentDelivery={appointmentDelivery}
               onBook={() => setShiprocketModalOpen(true)}
               onQuotesChange={setShiprocketQuotes}
             />

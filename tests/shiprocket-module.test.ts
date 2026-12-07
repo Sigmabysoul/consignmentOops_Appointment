@@ -74,6 +74,9 @@ describe("Shiprocket Cargo module", () => {
     assert.equal(b.from_pincode, "700100");
     assert.equal(b.packaging_unit_details[0].unit, "cm");
     assert.equal(b.is_cod, false);
+    assert.equal(b.is_appointment_taken, false, "no appointment unless asked");
+    const appt = buildChargesBody({ packages, invoiceValue: 25000, to: { pincode: "712311", city: "Hooghly", state: "West Bengal" }, isAppointmentTaken: true }, config.sender);
+    assert.equal(appt.is_appointment_taken, true, "rate calculator only adds appointment_delivery_charges when asked");
     rejects(() => buildChargesBody({ packages: [], invoiceValue: 1, to: { pincode: "712311", city: "a", state: "b" } }, config.sender), /package/i);
     rejects(() => buildChargesBody({ packages, invoiceValue: 1, to: { pincode: "012311", city: "a", state: "b" } }, config.sender), /pincode/);
   });
@@ -191,6 +194,29 @@ describe("Shiprocket charge working (from the rate API's own numbers)", async ()
     assert.equal(basis("Appointment delivery"), "₹1/kg × 956.00 kg");
     assert.match(basis("Risk of value (ROV)")!, /^0\.1% of invoice value/);
     assert.equal(basis("Risk of value (ROV)", 0), undefined);
+  });
+  it("explains Secure Shipment bundled into Freight (FSC/FPL stay on base freight)", () => {
+    // Order 5407610047065: 102 kg × ₹6.60 = ₹673.20 base; invoice ₹69,710 → Secure Shipment 0.63% folded into Freight.
+    const [s] = mapCharges({
+      success: "true",
+      "dl-surface": {
+        delivery_partner: "Delhivery", mode_name: "surface", id: 1, mode_id: 2, rates: 2174.22,
+        working: { chargeable_weight: 102, rate: 6.6, freight: 1112.373, awb_charges: 75, fpl: 53.856, fsc: 100.98, rov: 0,
+          appointment_delivery_charges: 500, secured_shipment: "Yes", odd_size_dimension: 0, other_charges: 0,
+          total: 1842.206, gst: 331.596, grand_total: 2174.22 },
+      },
+    });
+    assert.equal(s.securedShipment, true);
+    assert.equal(Number(s.lines.reduce((t, l) => t + l.amount, 0).toFixed(2)), 1842.21, "lines still sum to working.total");
+    const b = (label: string) => shiprocketLineBasis(label, s.lines.find((l) => l.label === label)!.amount, s, 69710);
+    assert.equal(b("Freight"), "₹6.60/kg × 102.00 kg (₹673.20) + Secure Shipment ₹439.17 (0.63% of invoice value)");
+    assert.equal(b("Fuel surcharge"), "15% of freight ₹673.20");
+    assert.equal(b("FPL"), "8% of freight ₹673.20");
+    assert.equal(b("Appointment delivery"), "Minimum charge (₹1/kg × 102.00 kg is less)");
+    // Other optional working fields become lines so totals stay exact when non-zero.
+    const [o] = mapCharges({ success: "true", "x-surface": { mode_name: "surface", rates: 1, working: { freight: 10, special_state_charges: 5, csd_delivery_charges: 1, mall_delivery_charges: 2, odd_size_dimension: 3, other_charges: 4, total: 25 } } });
+    assert.equal(Number(o.lines.reduce((t, l) => t + l.amount, 0).toFixed(2)), 25);
+    assert.equal(o.securedShipment, false);
   });
   it("defaults ROV to shipper risk even before an invoice value is known", () => {
     assert.equal(getInitialLogisticsInput({ id: "x", roPoNumber: "1", channel: "BLINKIT_STO" } as any).rovCover, "shipper");

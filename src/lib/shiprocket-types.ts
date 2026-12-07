@@ -50,6 +50,11 @@ export interface ShiprocketQuote {
   /** Shiprocket's lane zones, e.g. "WEST-2 → NORTH-1". */
   zone?: string | null;
   chargeableWeightKg: number | null;
+  /**
+   * `working.secured_shipment === "Yes"`: Shiprocket folded Secure Shipment (a % of invoice value) into
+   * Freight and dropped ROV. FSC and FPL are still worked on base freight (rate × chargeable weight).
+   */
+  securedShipment?: boolean;
   lines: ShiprocketChargeLine[];
   tatDays: number | null;
   pickupDate: string | null;
@@ -84,6 +89,8 @@ export interface ShiprocketShipmentRecord {
     destinationPin: string;
     weightKg: number;
     invoiceValue: number;
+    /** Whether appointment delivery was asked for. Missing on quotes saved before it was sent. */
+    appointmentDelivery?: boolean;
     quotes: ShiprocketQuote[];
   };
 

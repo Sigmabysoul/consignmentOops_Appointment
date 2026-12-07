@@ -24,6 +24,8 @@ interface Props {
   invoiceValue: number;
   /** OM zone selection from the comparison form, e.g. "West Bengal (Kolkata)". */
   stateLabel: string;
+  /** Appointment-based delivery toggle from the comparison form; Shiprocket adds its appointment charge when on. */
+  appointmentDelivery: boolean;
   onBook: () => void;
   /** Receives the quotes on show (fresh or saved), so the rate cards above can list each carrier. */
   onQuotesChange?: (quotes: ShiprocketQuote[] | null) => void;
@@ -34,7 +36,7 @@ interface Props {
  * card opens and again whenever the pincode, city, state, weight or invoice value change (debounced);
  * "Refresh rates" asks again on demand.
  */
-export function ShiprocketQuoteCard({ order, status, weightKg, invoiceValue, stateLabel, onBook, onQuotesChange }: Props) {
+export function ShiprocketQuoteCard({ order, status, weightKg, invoiceValue, stateLabel, appointmentDelivery, onBook, onQuotesChange }: Props) {
   const saved = readShiprocketRecord(order);
   const [pin, setPin] = useState("");
   const [city, setCity] = useState("");
@@ -69,7 +71,7 @@ export function ShiprocketQuoteCard({ order, status, weightKg, invoiceValue, sta
     try {
       const r = await shiprocketApi<{ quotes: ShiprocketQuote[] }>(
         "/quote",
-        postJson({ orderId: order.id, to: { pincode: pin, city, state }, packages, invoiceValue })
+        postJson({ orderId: order.id, to: { pincode: pin, city, state }, packages, invoiceValue, appointmentDelivery })
       );
       setQuotes(r.quotes);
     } catch (err: any) {
@@ -80,7 +82,7 @@ export function ShiprocketQuoteCard({ order, status, weightKg, invoiceValue, sta
   };
 
   // Auto-fetch: once per distinct request, 600 ms after the inputs settle.
-  const requestKey = JSON.stringify([order.id, pin, city.trim(), state.trim(), invoiceValue, packages]);
+  const requestKey = JSON.stringify([order.id, pin, city.trim(), state.trim(), invoiceValue, appointmentDelivery, packages]);
   const lastAutoKey = useRef<string | null>(null);
   const canFetch = missing.length === 0 && Boolean(status?.configured);
   useEffect(() => {
