@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
       isAppointmentTaken: body.appointmentDelivery !== false,
     };
     const res = await getCharges(input, config);
-    const quotes = mapCharges(res.data);
+    const quotes = mapCharges(res.data, { invoiceValue: input.invoiceValue });
     if (ctx && !(ctx instanceof NextResponse)) {
       const { user, order } = ctx;
       await updateShiprocket(order.id, (rec) => ({

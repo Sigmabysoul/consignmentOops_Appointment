@@ -432,7 +432,7 @@ export function BookingDetailModal({
                   />
                 </label>
                 <label className="block">
-                  <span className="ui-label">ROV insurance</span>
+                  <span className="ui-label" title="Shipper / carrier risk % is charged by OM Logistics only. Live APIs (Shiprocket, Delhivery) price risk themselves.">ROV insurance (OM only)</span>
                   <select
                     value={rovCover}
                     onChange={(e) => setRovCover(e.target.value as "none" | "shipper" | "carrier")}
@@ -627,7 +627,7 @@ export function BookingDetailModal({
               status={delhiveryStatus}
               weightKg={Number(Number(weightKg).toFixed(2)) || 0}
               invoiceValue={Number(Number(invoiceValue).toFixed(2)) || 0}
-              rovCarrierRisk={rovCover === "carrier"}
+              rovCarrierRisk={false}
               onBook={() => setDelhiveryModalOpen(true)}
             />
           )}
@@ -705,7 +705,7 @@ export function BookingDetailModal({
         defaultWeightKg={Number(Number(weightKg).toFixed(2)) || 0}
         defaultInvoiceValue={Number(Number(invoiceValue).toFixed(2)) || 0}
         defaultState={state}
-        rovCarrierRisk={rovCover === "carrier"}
+        rovCarrierRisk={false}
         onClose={() => setDelhiveryModalOpen(false)}
         onOrderUpdated={onOrderUpdated}
       />

@@ -261,7 +261,7 @@ export function buildPresetChargeLines(
   input: OmDeliveryInput,
   amounts: { chargeableW: number; freight: number; fuel: number; docket: number; appt: number; oda: number; rov: number; volumetricKg?: number }
 ): CarrierChargeLine[] {
-  const { chargeableW, freight, fuel, docket, appt, oda, rov } = amounts;
+  const { chargeableW, freight, fuel, docket, appt, oda } = amounts;
   const volumetricKg = amounts.volumetricKg || 0;
   const actualKg = Number(input.weightKg.toFixed(2));
   const rawFreight = Number((chargeableW * preset.baseRatePerKg).toFixed(2));
@@ -297,18 +297,6 @@ export function buildPresetChargeLines(
       basis: appt > 0 ? "Fixed fee per LR (appointment slot at the warehouse)" : "Appointment delivery not selected",
       amount: appt,
       applied: appt > 0,
-    },
-    {
-      key: "rov",
-      label: "ROV (Risk of Value)",
-      basis:
-        input.rovCover === "shipper"
-          ? `0.3% of ${inr(inv)} (min ₹100)`
-          : input.rovCover === "carrier"
-          ? `0.8% of ${inr(inv)} (min ₹300)`
-          : "No ROV cover selected",
-      amount: rov,
-      applied: rov > 0,
     },
   ];
 }
@@ -507,13 +495,8 @@ export function compareShippingCarriers(
       ? Number(Math.max(preset.odaMinCharge || 0, (preset.odaPerKg || 0) * chargeableW).toFixed(2))
       : Number(Math.round((input.odaDistanceKm as number) * 8.5).toFixed(2));
 
-    // Optional ROV
-    let rov = 0;
-    if (input.rovCover === "shipper") {
-      rov = Math.max(100, Number(((0.003) * (input.invoiceValue || 0)).toFixed(2)));
-    } else if (input.rovCover === "carrier") {
-      rov = Math.max(300, Number(((0.008) * (input.invoiceValue || 0)).toFixed(2)));
-    }
+    // ROV (shipper / carrier risk %) is OM Logistics' tariff only; partner rate cards never add it.
+    const rov = 0;
 
     const subtotal = Number((freight + fuel + docket + appt + oda + rov).toFixed(2));
     const gst = Number(((subtotal * preset.gstPercent) / 100).toFixed(2));

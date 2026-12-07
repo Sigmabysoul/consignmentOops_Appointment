@@ -57,19 +57,58 @@ const CHARGE_LABELS: Record<string, string> = {
   other_charges: "Other",
 };
 
-/** POST /api/shipment/charges/ → serviceable carriers, cheapest first. Empty body = none. */
-export function mapCharges(body: unknown): ShiprocketQuote[] {
+/**
+ * Shiprocket ROV (owner's risk): 0.1% of invoice value, rounded to whole rupees, ₹75 minimum.
+ * Matches the rate API below ₹5,000 invoice value and the account's rate calculator above it.
+ */
+export const SHIPROCKET_ROV = { percent: 0.1, min: 75 } as const;
+
+export function shiprocketRov(invoiceValue: number): number {
+  return Math.max(SHIPROCKET_ROV.min, Math.round((invoiceValue * SHIPROCKET_ROV.percent) / 100));
+}
+
+/**
+ * Above ₹5,000 invoice value the rate API forces Secure Shipment: it adds a % of invoice value
+ * (0.63% on this account) into `freight` and zeroes `rov`. Shiprocket's rate calculator quotes
+ * the same lane as base freight (rate × chargeable weight) + ROV, so we do the same: take the
+ * Secure Shipment part out of Freight, charge ROV instead, and rework GST and the grand total.
+ * Returns the adjusted raw working, or null when nothing needs changing.
+ */
+function withoutSecureShipment(w: Record<string, any>, invoiceValue: number): Record<string, any> | null {
+  if (str(w.secured_shipment)?.toLowerCase() !== "yes") return null;
+  const rate = num(w.rate);
+  const kg = num(w.chargeable_weight);
+  const freight = num(w.freight);
+  if (!rate || !kg || freight === null) return null;
+  const base = rate * kg;
+  if (!(freight - base > 0.01)) return null;
+  const adjusted: Record<string, any> = { ...w, freight: base, rov: Math.max(num(w.rov) ?? 0, shiprocketRov(invoiceValue)) };
+  const subtotal = Object.keys(CHARGE_LABELS).reduce((s, k) => s + (num(adjusted[k]) ?? 0), 0);
+  const apiTotal = num(w.total);
+  const apiGst = num(w.gst);
+  const gstRate = apiTotal && apiGst !== null && apiTotal > 0 ? Math.round((apiGst / apiTotal) * 100) / 100 : 0.18;
+  const gst = subtotal * gstRate;
+  return { ...adjusted, total: subtotal, gst, grand_total: Math.round(subtotal + gst) };
+}
+
+/**
+ * POST /api/shipment/charges/ → serviceable carriers, cheapest first. Empty body = none.
+ * invoiceValue is the value sent with the request; it prices ROV when Secure Shipment is removed.
+ */
+export function mapCharges(body: unknown, opts: { invoiceValue?: number } = {}): ShiprocketQuote[] {
   const root = obj(body);
   if (!root) return [];
   const quotes: ShiprocketQuote[] = [];
   for (const [key, value] of Object.entries(root)) {
     const c = obj(value);
     if (!c || key === "success") continue;
-    const w = obj(c.working) || {};
+    const apiWorking = obj(c.working) || {};
+    const adjusted = withoutSecureShipment(apiWorking, Number(opts.invoiceValue) || 0);
+    const w = adjusted ?? apiWorking;
     const lines: ShiprocketChargeLine[] = Object.entries(CHARGE_LABELS)
       .map(([k, label]) => ({ label, amount: money(w[k]) ?? 0 }))
       .filter((l) => l.amount !== 0);
-    const total = money(c.rates) ?? money(w.grand_total);
+    const total = adjusted ? money(adjusted.grand_total) : money(c.rates) ?? money(w.grand_total);
     const mode = str(c.mode_name);
     if (mode && mode.toLowerCase() !== "surface") continue; // land only — never offer air
     quotes.push({
@@ -85,7 +124,7 @@ export function mapCharges(body: unknown): ShiprocketQuote[] {
       ratePerKg: money(w.rate),
       zone: [str(w.sender_zone), str(w.recipient_zone)].filter(Boolean).join(" → ") || null,
       chargeableWeightKg: num(w.chargeable_weight),
-      securedShipment: str(w.secured_shipment)?.toLowerCase() === "yes",
+      securedShipment: str(apiWorking.secured_shipment)?.toLowerCase() === "yes",
       lines,
       tatDays: int(c.tat),
       pickupDate: dateish(c.pickup_date),

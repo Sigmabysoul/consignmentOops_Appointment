@@ -51,8 +51,9 @@ export interface ShiprocketQuote {
   zone?: string | null;
   chargeableWeightKg: number | null;
   /**
-   * `working.secured_shipment === "Yes"`: Shiprocket folded Secure Shipment (a % of invoice value) into
-   * Freight and dropped ROV. FSC and FPL are still worked on base freight (rate × chargeable weight).
+   * `working.secured_shipment === "Yes"` on the API reply. The rate API then folds Secure Shipment (a % of
+   * invoice value) into Freight and drops ROV; mapCharges undoes that so the quote matches Shiprocket's
+   * rate calculator (base freight + ROV), with GST and the total reworked.
    */
   securedShipment?: boolean;
   lines: ShiprocketChargeLine[];

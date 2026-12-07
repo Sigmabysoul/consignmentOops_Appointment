@@ -56,7 +56,16 @@ describe("Booking Desk cost breakdown", () => {
     // 12.5 kg is under the 20 kg minimum, so 20 kg is billed
     assert.strictEqual(dl.chargeableWeightKg, 20);
     assert.ok(dl.chargeLines.find((l) => l.key === "oda")!.applied);
-    assert.ok(dl.chargeLines.find((l) => l.key === "rov")!.applied);
+    // ROV (shipper / carrier risk %) is OM Logistics' tariff only: partner rate cards never add it.
+    assert.strictEqual(dl.chargeLines.find((l) => l.key === "rov"), undefined);
+    assert.strictEqual(dl.breakdown.rov, 0);
+    const noRov = compareShippingCarriers(
+      { state: "Karnataka", weightKg: 12.5, mode: "surface", appointmentDelivery: true, odaDistanceKm: 60, rovCover: "none", invoiceValue: 80000 },
+      { channel: "SWIGGY" }
+    );
+    assert.strictEqual(noRov.carriers.find((c) => c.name === "Delhivery One")!.estimatedTotal, dl.estimatedTotal, "invoice value / ROV choice does not move a partner rate");
+    const om = res.carriers.find((c) => c.isOmLogistics)!;
+    assert.ok(om.breakdown.rov > 0, "OM Logistics still charges ROV");
   });
 
   test("Live-quote carriers carry no rate-card breakdown", () => {
