@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   DelhiveryError,
+  applyDelhiveryRisk,
   assertPincode,
   estimateFreight,
   getExpectedTat,
@@ -10,6 +11,7 @@ import {
   mapFreight,
   mapServiceability,
   mapTat,
+  type DelhiveryRisk,
   type FreightEstimateBox,
 } from "@/modules/delhivery";
 import {
@@ -29,7 +31,9 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/delhivery/estimate
  * Body: { destinationPin, weightKg, invoiceAmount, boxes: [{lengthCm,widthCm,heightCm,boxCount}],
- *         rovInsurance?, orderId? }
+ *         risk?: "shipper"|"carrier", orderId? }   (legacy: rovInsurance true = carrier)
+ * risk is sent to Delhivery as rov_insurance. Carrier risk carries no ROV: the risk charge is
+ * 0.63% of invoice value (see applyDelhiveryRisk). Default is shipper risk.
  * Runs serviceability, TAT and freight estimate in parallel. A failure in one does not hide
  * the others. When orderId is given the result is snapshotted on the order.
  */
@@ -54,6 +58,10 @@ export async function POST(req: NextRequest) {
     const destinationPin = assertPincode(String(body.destinationPin ?? ""), "destination pincode");
     const weightKg = Number(Number(body.weightKg).toFixed(2));
     const invoiceAmount = Number(Number(body.invoiceAmount).toFixed(2));
+    if (body.risk !== undefined && body.risk !== "shipper" && body.risk !== "carrier") {
+      return NextResponse.json({ error: 'risk must be "shipper" or "carrier"' }, { status: 400 });
+    }
+    const risk: DelhiveryRisk = body.risk ?? (body.rovInsurance === true ? "carrier" : "shipper");
     const boxes: FreightEstimateBox[] = Array.isArray(body.boxes)
       ? body.boxes.map((b: any) => ({
           lengthCm: Number(b.lengthCm),
@@ -67,7 +75,7 @@ export async function POST(req: NextRequest) {
       getPincodeServiceability(destinationPin, weightKg > 0 ? kgToGrams(weightKg) : undefined, config),
       getExpectedTat(config.sourcePin, destinationPin, config),
       estimateFreight(
-        { boxes, totalWeightKg: weightKg, destinationPin, invoiceAmount, rovInsurance: Boolean(body.rovInsurance) },
+        { boxes, totalWeightKg: weightKg, destinationPin, invoiceAmount, rovInsurance: risk === "carrier" },
         config
       ),
     ]);
@@ -85,7 +93,7 @@ export async function POST(req: NextRequest) {
     const failMsg = (reason: unknown) => (reason instanceof DelhiveryError ? reason.userMessage : String((reason as any)?.message || reason));
     const s = svc.status === "fulfilled" ? mapServiceability(svc.value.data) : (errors.push({ call: "serviceability", message: failMsg(svc.reason) }), null);
     const t = tat.status === "fulfilled" ? mapTat(tat.value.data) : (errors.push({ call: "tat", message: failMsg(tat.reason) }), null);
-    const f = freight.status === "fulfilled" ? mapFreight(freight.value.data) : (errors.push({ call: "freight", message: failMsg(freight.reason) }), null);
+    const f = freight.status === "fulfilled" ? applyDelhiveryRisk(mapFreight(freight.value.data), risk, invoiceAmount) : (errors.push({ call: "freight", message: failMsg(freight.reason) }), null);
 
     if (errors.length === 3) {
       // Everything failed: surface the first real error (auth, config, busy...).
@@ -102,6 +110,7 @@ export async function POST(req: NextRequest) {
       matched: [...(s?.matched ?? []), ...(t?.matched ?? []), ...(f?.matched ?? [])],
       errors,
       provisional: true,
+      risk,
     };
 
     if (orderCtx && !(orderCtx instanceof NextResponse)) {
@@ -114,6 +123,7 @@ export async function POST(req: NextRequest) {
           destinationPin,
           weightKg,
           invoiceAmount,
+          risk,
           serviceable: result.serviceable,
           oda: result.oda,
           tatDays: result.tatDays,

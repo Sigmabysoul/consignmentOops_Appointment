@@ -196,6 +196,45 @@ export function mapFreight(body: unknown): MappedFreight {
   };
 }
 
+export type DelhiveryRisk = "shipper" | "carrier";
+
+/** Delhivery carrier risk: a flat % of invoice value that replaces ROV (no ROV is charged). */
+export const DELHIVERY_CARRIER_RISK_PERCENT = 0.63;
+
+export function delhiveryCarrierRiskCharge(invoiceAmount: number): number {
+  return money((Math.max(0, Number(invoiceAmount) || 0) * DELHIVERY_CARRIER_RISK_PERCENT) / 100);
+}
+
+export const DELHIVERY_CARRIER_RISK_LABEL = `carrier risk (${DELHIVERY_CARRIER_RISK_PERCENT}% of invoice)`;
+const RISK_LINE = /\brov\b|risk|insurance/i;
+
+/**
+ * Applies the chosen risk to a mapped freight estimate.
+ * Shipper risk: the API figures are used as they are (Delhivery prices ROV itself).
+ * Carrier risk: there is no ROV; any ROV / risk line is replaced by one carrier-risk line at
+ * 0.63% of invoice value, and the total (and GST) move by the difference. GST is added on the
+ * difference only when the total is seen to include it (lines + GST = total).
+ */
+export function applyDelhiveryRisk(f: MappedFreight, risk: DelhiveryRisk, invoiceAmount: number): MappedFreight {
+  if (risk !== "carrier") return f;
+  const charge = delhiveryCarrierRiskCharge(invoiceAmount);
+  const removed = f.lines.filter((l) => RISK_LINE.test(l.label)).reduce((s, l) => s + l.amount, 0);
+  const kept = f.lines.filter((l) => !RISK_LINE.test(l.label));
+  const lines = charge > 0 ? [...kept, { label: DELHIVERY_CARRIER_RISK_LABEL, amount: charge }] : kept;
+  const delta = charge - removed;
+  if (f.total === null || Math.abs(delta) < 0.005) return { ...f, lines };
+  const lineSum = f.lines.reduce((s, l) => s + l.amount, 0);
+  const gstInTotal = f.gst !== null && f.gst > 0 && lineSum > 0 && Math.abs(lineSum + f.gst - f.total) <= 1;
+  const gstRate = f.gst !== null && f.gst > 0 ? (gstInTotal ? f.gst / lineSum : f.gst / f.total) : 0;
+  const gstDelta = delta * gstRate;
+  return {
+    ...f,
+    lines,
+    total: money(f.total + delta + (gstInTotal ? gstDelta : 0)),
+    gst: f.gst === null ? null : money(f.gst + gstDelta),
+  };
+}
+
 /** Freight breakup for several LRs. Returns one entry per LR found, keyed by LR number. */
 export function mapFreightBreakup(body: unknown, lrns: string[]): Record<string, MappedFreight> {
   const out: Record<string, MappedFreight> = {};

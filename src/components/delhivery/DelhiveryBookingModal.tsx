@@ -21,6 +21,7 @@ interface Props {
   defaultWeightKg: number;
   defaultInvoiceValue: number;
   defaultState: string;
+  /** Risk chosen on the quote card; the booking window starts with it. */
   rovCarrierRisk: boolean;
   onClose: () => void;
   onOrderUpdated: () => void;
@@ -499,10 +500,13 @@ export function DelhiveryBookingModal({
                         onClick={() => setRov(v)}
                         className={toggle(rov === v)}
                       >
-                        {v ? "Carrier risk" : "Owner risk"}
+                        {v ? "Carrier risk" : "Shipper risk"}
                       </button>
                     ))}
                   </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {rov ? "No ROV: carrier risk is 0.63% of invoice value." : "Owner's risk: Delhivery prices ROV."}
+                  </p>
                 </div>
               </section>
             </>

@@ -9,8 +9,11 @@
 import test, { describe } from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyDelhiveryRisk,
   buildAppointmentBody,
+  buildFreightEstimateBody,
   DelhiveryError,
+  delhiveryCarrierRiskCharge,
   extractDelhiveryMessage,
   mapFreight,
   mapFreightBreakup,
@@ -60,6 +63,36 @@ describe("freight", () => {
   });
   test("prefers 'total' over a generic 'amount'", () => {
     assert.equal(mapFreight({ amount: 5, nested: { total: 50 } }).total, 50);
+  });
+  test("risk: shipper risk sends rov_insurance false and keeps the API figures", () => {
+    const box = [{ lengthCm: 10, widthCm: 10, heightCm: 10, boxCount: 1 }];
+    const base = { boxes: box, totalWeightKg: 5, destinationPin: "400093", invoiceAmount: 100000 };
+    assert.equal(buildFreightEstimateBody({ ...base, rovInsurance: false }, "700100").rov_insurance, false);
+    assert.equal(buildFreightEstimateBody({ ...base, rovInsurance: true }, "700100").rov_insurance, true);
+    const f = mapFreight({ total: 1180, gst: 180, price_breakup: { base_freight: 900, rov: 100 } });
+    assert.deepEqual(applyDelhiveryRisk(f, "shipper", 100000), f);
+  });
+  test("risk: carrier risk drops ROV and charges 0.63% of invoice value", () => {
+    assert.equal(delhiveryCarrierRiskCharge(100000), 630);
+    assert.equal(delhiveryCarrierRiskCharge(69710), 439.17);
+    // GST-inclusive total (lines 1000 + GST 180 = 1180): ROV 100 → carrier risk 630, +530 and 18% GST on it.
+    const f = applyDelhiveryRisk(mapFreight({ total: 1180, gst: 180, price_breakup: { base_freight: 900, rov: 100 } }), "carrier", 100000);
+    assert.deepEqual(f.lines, [
+      { label: "base freight", amount: 900 },
+      { label: "carrier risk (0.63% of invoice)", amount: 630 },
+    ]);
+    assert.equal(f.gst, 275.4);
+    assert.equal(f.total, 1805.4);
+    // Pre-GST total, no ROV line: carrier risk is added and GST moves in proportion.
+    const p = applyDelhiveryRisk(mapFreight({ total: 1000, gst: 180, price_breakup: { base_freight: 1000 } }), "carrier", 100000);
+    assert.equal(p.total, 1630);
+    assert.equal(p.gst, 293.4);
+    // API already priced carrier risk at 0.63%: totals stay as they are, line is relabelled.
+    const same = applyDelhiveryRisk(mapFreight({ total: 1630, price_breakup: { base_freight: 1000, carrier_risk: 630 } }), "carrier", 100000);
+    assert.equal(same.total, 1630);
+    assert.deepEqual(same.lines.map((l) => l.label), ["base freight", "carrier risk (0.63% of invoice)"]);
+    // No total found: never invent one.
+    assert.equal(applyDelhiveryRisk(mapFreight({}), "carrier", 100000).total, null);
   });
   test("breakup is scoped per LR", () => {
     const body = { data: [{ lrn: "111", total: 10 }, { lrn: "222", total: 20 }] };

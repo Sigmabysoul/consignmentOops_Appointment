@@ -32,7 +32,7 @@ import { RateComparisonCards } from "@/components/booking/RateComparisonCards";
 import { OmWhatsAppBookingModal } from "@/components/booking/OmWhatsAppBookingModal";
 import { DelhiveryQuoteCard } from "@/components/delhivery/DelhiveryQuoteCard";
 import { DelhiveryBookingModal } from "@/components/delhivery/DelhiveryBookingModal";
-import { DELHIVERY_NAME, useDelhiveryStatus } from "@/components/delhivery/delhivery-client";
+import { DELHIVERY_NAME, readDelhiveryRecord, useDelhiveryStatus } from "@/components/delhivery/delhivery-client";
 import { ShiprocketQuoteCard } from "@/components/shiprocket/ShiprocketQuoteCard";
 import { ShiprocketBookingModal } from "@/components/shiprocket/ShiprocketBookingModal";
 import { useShiprocketStatus } from "@/components/shiprocket/shiprocket-client";
@@ -93,6 +93,8 @@ export function BookingDetailModal({
   const [odaDistanceKm, setOdaDistanceKm] = useState<number>(0);
   const [appointmentDelivery, setAppointmentDelivery] = useState<boolean>(true);
   const [rovCover, setRovCover] = useState<"none" | "shipper" | "carrier">("shipper");
+  // Delhivery's own risk choice, sent with its live quote and booking (not the OM ROV above).
+  const [delhiveryRisk, setDelhiveryRisk] = useState<"shipper" | "carrier">("shipper");
   const [invoiceValue, setInvoiceValue] = useState<number>(0);
   // Optional hamali (loading / unloading labour, ₹) added to the OM bill.
   const [hamali, setHamali] = useState<number>(0);
@@ -123,6 +125,7 @@ export function BookingDetailModal({
     setOdaDistanceKm(initial.odaDistanceKm || 0);
     setAppointmentDelivery(initial.appointmentDelivery ?? true);
     setRovCover(initial.rovCover || "shipper");
+    setDelhiveryRisk(readDelhiveryRecord(order).estimate?.risk ?? "shipper");
     setInvoiceValue(Number(Number(initial.invoiceValue || 0).toFixed(2)));
     setInvoiceSource(getOrderInvoiceSource(order));
     setInvoiceProblem(null);
@@ -432,7 +435,7 @@ export function BookingDetailModal({
                   />
                 </label>
                 <label className="block">
-                  <span className="ui-label" title="Shipper / carrier risk % is charged by OM Logistics only. Live APIs (Shiprocket, Delhivery) price risk themselves.">ROV insurance (OM only)</span>
+                  <span className="ui-label" title="Shipper / carrier risk % is charged by OM Logistics only. Shiprocket prices risk itself; Delhivery has its own shipper / carrier risk choice on its quote card.">ROV insurance (OM only)</span>
                   <select
                     value={rovCover}
                     onChange={(e) => setRovCover(e.target.value as "none" | "shipper" | "carrier")}
@@ -627,7 +630,8 @@ export function BookingDetailModal({
               status={delhiveryStatus}
               weightKg={Number(Number(weightKg).toFixed(2)) || 0}
               invoiceValue={Number(Number(invoiceValue).toFixed(2)) || 0}
-              rovCarrierRisk={false}
+              risk={delhiveryRisk}
+              onRiskChange={setDelhiveryRisk}
               onBook={() => setDelhiveryModalOpen(true)}
             />
           )}
@@ -705,7 +709,7 @@ export function BookingDetailModal({
         defaultWeightKg={Number(Number(weightKg).toFixed(2)) || 0}
         defaultInvoiceValue={Number(Number(invoiceValue).toFixed(2)) || 0}
         defaultState={state}
-        rovCarrierRisk={false}
+        rovCarrierRisk={delhiveryRisk === "carrier"}
         onClose={() => setDelhiveryModalOpen(false)}
         onOrderUpdated={onOrderUpdated}
       />

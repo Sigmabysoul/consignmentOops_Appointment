@@ -8,18 +8,21 @@ import { formatDateTimeDisplay } from "@/lib/date-utils";
 import { BoxDimensionGroup, mergeGroupsByDimensions } from "@/lib/dimension-helper";
 import { delhiveryApi, extractPincode, orderAddress, postJson, readDelhiveryRecord, rupees } from "./delhivery-client";
 import { DelhiveryProvisionalNote, DelhiveryStatusNote } from "./DelhiveryStatusNote";
+import { DELHIVERY_CARRIER_RISK_PERCENT, delhiveryCarrierRiskCharge, type DelhiveryRisk } from "@/modules/delhivery/mappers";
 
 interface Props {
   order: AppointmentOrder;
   status: DelhiveryServerStatus | null;
   weightKg: number;
   invoiceValue: number;
-  rovCarrierRisk: boolean;
+  /** Shipper (owner) risk or carrier risk; carrier risk = no ROV, 0.63% of invoice value. */
+  risk: DelhiveryRisk;
+  onRiskChange: (risk: DelhiveryRisk) => void;
   onBook: () => void;
 }
 
 /** Live Delhivery quote (serviceability + TAT + freight estimate), requested on click only. */
-export function DelhiveryQuoteCard({ order, status, weightKg, invoiceValue, rovCarrierRisk, onBook }: Props) {
+export function DelhiveryQuoteCard({ order, status, weightKg, invoiceValue, risk, onRiskChange, onBook }: Props) {
   const saved = readDelhiveryRecord(order);
   const [pin, setPin] = useState("");
   const [result, setResult] = useState<DelhiveryEstimateResult | null>(null);
@@ -52,7 +55,7 @@ export function DelhiveryQuoteCard({ order, status, weightKg, invoiceValue, rovC
     try {
       const r = await delhiveryApi<DelhiveryEstimateResult>(
         "/estimate",
-        postJson({ orderId: order.id, destinationPin: pin, weightKg, invoiceAmount: invoiceValue, boxes, rovInsurance: rovCarrierRisk })
+        postJson({ orderId: order.id, destinationPin: pin, weightKg, invoiceAmount: invoiceValue, boxes, risk })
       );
       setResult(r);
     } catch (err: any) {
@@ -63,6 +66,7 @@ export function DelhiveryQuoteCard({ order, status, weightKg, invoiceValue, rovC
   };
 
   const shown = result ?? (saved.estimate ? { ...saved.estimate, errors: [], provisional: true } : null);
+  const shownRisk: DelhiveryRisk = shown?.risk ?? "shipper";
   const booked = Boolean(saved.lrn && !saved.cancelled);
   const inProgress = saved.manifest?.state === "pending" || saved.manifest?.state === "submitting";
 
@@ -93,10 +97,34 @@ export function DelhiveryQuoteCard({ order, status, weightKg, invoiceValue, rovC
               className="ui-input w-32 ui-mono font-medium"
             />
           </div>
+          <div>
+            <label className="ui-label">Risk</label>
+            <div className="flex gap-1">
+              {(["shipper", "carrier"] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => onRiskChange(r)}
+                  aria-pressed={risk === r}
+                  title={r === "carrier" ? `No ROV; carrier risk is ${DELHIVERY_CARRIER_RISK_PERCENT}% of invoice value` : "Owner's risk; Delhivery prices ROV"}
+                  className={`h-[34px] px-2.5 rounded-lg border text-xs font-medium ${
+                    risk === r ? "bg-violet-600 border-violet-600 text-white" : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {r === "carrier" ? "Carrier risk" : "Shipper risk"}
+                </button>
+              ))}
+            </div>
+          </div>
           <button type="button" disabled={!canQuote || loading} onClick={getQuote} className="ui-btn-secondary h-[34px]">
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             {shown ? "Refresh quote" : "Get live quote"}
           </button>
+          {risk === "carrier" && invoiceValue > 0 && (
+            <span className="text-[11px] text-slate-500">
+              No ROV · carrier risk {DELHIVERY_CARRIER_RISK_PERCENT}% = <b className="tabular-nums">{rupees(delhiveryCarrierRiskCharge(invoiceValue))}</b>
+            </span>
+          )}
           {status?.configured && missing.length > 0 && (
             <span className="text-[11px] font-medium text-amber-700">Needs: {missing.join(", ")}</span>
           )}
@@ -149,6 +177,10 @@ export function DelhiveryQuoteCard({ order, status, weightKg, invoiceValue, rovC
                 ))}
               </ul>
             )}
+            <p className="ui-muted">
+              Priced at {shownRisk === "carrier" ? `carrier risk (no ROV, ${DELHIVERY_CARRIER_RISK_PERCENT}% of invoice value)` : "shipper risk"}.
+              {shownRisk !== risk && " Risk changed: refresh the quote."}
+            </p>
             {!result && saved.estimate && (
               <p className="ui-muted">Saved quote from {formatDateTimeDisplay(saved.estimate.at)} by {saved.estimate.by}.</p>
             )}

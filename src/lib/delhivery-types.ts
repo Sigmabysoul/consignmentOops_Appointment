@@ -39,6 +39,8 @@ export interface DelhiveryShipmentRecord {
     destinationPin: string;
     weightKg: number;
     invoiceAmount: number;
+    /** Risk the quote was priced at. Missing on quotes saved before the choice existed = shipper. */
+    risk?: "shipper" | "carrier";
     serviceable: boolean | null;
     oda: boolean | null;
     tatDays: number | null;
@@ -140,6 +142,8 @@ export interface DelhiveryEstimateResult {
   errors: { call: "serviceability" | "tat" | "freight"; message: string }[];
   /** True until the mappers have been verified against real staging responses. */
   provisional: boolean;
+  /** Risk the quote was priced at; carrier risk = no ROV, 0.63% of invoice value. */
+  risk?: "shipper" | "carrier";
 }
 
 export const DELHIVERY_SLOT_OPTIONS = [
