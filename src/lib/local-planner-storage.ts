@@ -43,12 +43,13 @@ export class PlannerValidationError extends Error {
 }
 
 const SETTINGS_ID = "default";
-let tablesReady = false;
 
-export async function ensureLocalPlannerTables(client: any = db): Promise<void> {
-  if (tablesReady) return;
-  await client.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "LocalPlannerTruck" (
+/** pg_advisory_xact_lock key serialising this module's first-run DDL across app instances. */
+const DDL_LOCK_KEY = 720120801;
+
+/** First-run DDL, in one transaction under an advisory lock (concurrent CREATE ... IF NOT EXISTS can race on pg_type). */
+const DDL: string[] = [
+  `CREATE TABLE IF NOT EXISTS "LocalPlannerTruck" (
       "id" TEXT NOT NULL,
       "name" TEXT NOT NULL,
       "capacityCbm" DOUBLE PRECISION NOT NULL,
@@ -57,17 +58,15 @@ export async function ensureLocalPlannerTables(client: any = db): Promise<void> 
       "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       "updatedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT "LocalPlannerTruck_pkey" PRIMARY KEY ("id")
-    )`);
-  await client.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "LocalPlannerStopRate" (
+    )`,
+  `CREATE TABLE IF NOT EXISTS "LocalPlannerStopRate" (
       "stopKey" TEXT NOT NULL,
       "truckId" TEXT NOT NULL,
       "ratePerTrip" DOUBLE PRECISION NOT NULL,
       "updatedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT "LocalPlannerStopRate_pkey" PRIMARY KEY ("stopKey", "truckId")
-    )`);
-  await client.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "LocalPlannerSettings" (
+    )`,
+  `CREATE TABLE IF NOT EXISTS "LocalPlannerSettings" (
       "id" TEXT NOT NULL,
       "localPresetIds" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
       "loadBufferPct" DOUBLE PRECISION NOT NULL DEFAULT 15,
@@ -75,9 +74,8 @@ export async function ensureLocalPlannerTables(client: any = db): Promise<void> 
       "updatedBy" TEXT,
       "updatedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT "LocalPlannerSettings_pkey" PRIMARY KEY ("id")
-    )`);
-  await client.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "LocalTrip" (
+    )`,
+  `CREATE TABLE IF NOT EXISTS "LocalTrip" (
       "id" TEXT NOT NULL,
       "number" INTEGER NOT NULL,
       "stopKey" TEXT,
@@ -90,9 +88,8 @@ export async function ensureLocalPlannerTables(client: any = db): Promise<void> 
       "updatedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
       CONSTRAINT "LocalTrip_pkey" PRIMARY KEY ("id"),
       CONSTRAINT "LocalTrip_number_key" UNIQUE ("number")
-    )`);
-  await client.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "LocalTripVehicle" (
+    )`,
+  `CREATE TABLE IF NOT EXISTS "LocalTripVehicle" (
       "id" TEXT NOT NULL,
       "tripId" TEXT NOT NULL,
       "truckId" TEXT,
@@ -102,27 +99,50 @@ export async function ensureLocalPlannerTables(client: any = db): Promise<void> 
       "vehicleNo" TEXT,
       "driverPhone" TEXT,
       CONSTRAINT "LocalTripVehicle_pkey" PRIMARY KEY ("id")
-    )`);
-  await client.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS "LocalTripOrder" (
+    )`,
+  // "boxGroups": a split order's box makeup on this vehicle ([{ cbmPerBox, count }]); null for a whole order.
+  `CREATE TABLE IF NOT EXISTS "LocalTripOrder" (
       "id" TEXT NOT NULL,
       "tripId" TEXT NOT NULL,
       "vehicleId" TEXT NOT NULL,
       "orderId" TEXT NOT NULL,
       "boxes" INTEGER,
+      "boxGroups" JSONB,
       "active" BOOLEAN NOT NULL DEFAULT true,
       CONSTRAINT "LocalTripOrder_pkey" PRIMARY KEY ("id")
-    )`);
-  // A split order's box makeup on this vehicle ([{ cbmPerBox, count }]); null for a whole order.
-  await client.$executeRawUnsafe(`ALTER TABLE "LocalTripOrder" ADD COLUMN IF NOT EXISTS "boxGroups" JSONB`);
-  await client.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "LocalTripVehicle_tripId_idx" ON "LocalTripVehicle" ("tripId")`);
-  await client.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "LocalTripOrder_tripId_idx" ON "LocalTripOrder" ("tripId")`);
-  await client.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "LocalTripOrder_orderId_idx" ON "LocalTripOrder" ("orderId")`);
+    )`,
+  `CREATE INDEX IF NOT EXISTS "LocalTripVehicle_tripId_idx" ON "LocalTripVehicle" ("tripId")`,
+  `CREATE INDEX IF NOT EXISTS "LocalTripOrder_tripId_idx" ON "LocalTripOrder" ("tripId")`,
+  `CREATE INDEX IF NOT EXISTS "LocalTripOrder_orderId_idx" ON "LocalTripOrder" ("orderId")`,
   // A whole order (boxes IS NULL) sits on one active trip only; split orders keep several rows with boxes set.
-  await client.$executeRawUnsafe(
-    `CREATE UNIQUE INDEX IF NOT EXISTS "LocalTripOrder_whole_active_key" ON "LocalTripOrder" ("orderId") WHERE "active" AND "boxes" IS NULL`
-  );
-  tablesReady = true;
+  `CREATE UNIQUE INDEX IF NOT EXISTS "LocalTripOrder_whole_active_key" ON "LocalTripOrder" ("orderId") WHERE "active" AND "boxes" IS NULL`,
+];
+
+/** Shared by every caller while the first run is in flight; reset on failure so the next call retries. */
+let tablesReady: Promise<void> | null = null;
+
+/**
+ * Creates the planner tables once per process. Always runs on the shared client in its own
+ * transaction (the argument is accepted for call-site compatibility and ignored), so call it
+ * before opening a transaction of your own.
+ */
+export function ensureLocalPlannerTables(_client?: unknown): Promise<void> {
+  if (!tablesReady) {
+    tablesReady = db
+      .$transaction(
+        async (tx: any) => {
+          await tx.$queryRawUnsafe(`SELECT 1 AS "ok" FROM pg_advisory_xact_lock(${DDL_LOCK_KEY})`);
+          for (const sql of DDL) await tx.$executeRawUnsafe(sql);
+        },
+        { timeout: 30_000 }
+      )
+      .then(() => undefined)
+      .catch((err: unknown) => {
+        tablesReady = null;
+        throw err;
+      });
+  }
+  return tablesReady;
 }
 
 /** Pure input checks; throws PlannerValidationError on the first problem. */
