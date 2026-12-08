@@ -14,6 +14,7 @@ import { orderToPlannerInput, type PlannerOrderRow } from "./local-planner-order
 // are only used inside functions, so the cycle is safe.)
 import { getActiveTripOrderIds } from "./local-trips";
 import { summarizeCartons } from "./dimension-helper";
+import { activeApiCarrierBooking } from "./courier-booking-guards";
 import {
   buildStops,
   createStopResolver,
@@ -87,7 +88,13 @@ async function loadScope(user: SessionUser): Promise<Scope> {
     const input = orderToPlannerInput(order);
     const planned = plans.get(order.id)?.plannedPickupDate ?? null;
     // Same gate as PUT /api/orders/[id]/pickup-plan: booking needs "Book couriers" on the platform.
-    const blockedReason = canBookCourier(user, order.channel) ? null : NO_BOOK_PERMISSION;
+    // A live Delhivery / Shiprocket booking: a Local trip would double-book the order.
+    const liveCarrier = activeApiCarrierBooking(order.customData as any);
+    const blockedReason = !canBookCourier(user, order.channel)
+      ? NO_BOOK_PERMISSION
+      : liveCarrier
+        ? `Booked with ${liveCarrier}`
+        : null;
     const row: PlannerOrderRow = {
       id: order.id,
       roPoNumber: order.roPoNumber,

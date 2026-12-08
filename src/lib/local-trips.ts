@@ -22,6 +22,7 @@ import { applyPlannedPickupDate, ensurePickupPlanTables, parsePlannedPickupInput
 import { ensureChangeApprovalTable, recordJuniorChanges, type ChangeInput } from "./change-approvals";
 import { LOCAL_COURIER_NAME, isSameCourier } from "./courier-defaults";
 import { hasInTransitMarker, isClosedOrder } from "./order-filters";
+import { localTripRefusal } from "./courier-booking-guards";
 import { istDayStart } from "./date-utils";
 import {
   loadWithBuffer,
@@ -464,9 +465,14 @@ export async function bookTrip(user: SessionUser, input: BookTripInput): Promise
   // 0. Same platform gate as PUT /api/orders/[id]/pickup-plan: booking needs "Book couriers".
   const gateRows = await db.consignmentOrder.findMany({
     where: { id: { in: allOrderIds } },
-    select: { id: true, channel: true },
+    select: { id: true, channel: true, roPoNumber: true, customData: true },
   });
   if (gateRows.some((o) => !canBookCourier(user, o.channel))) return fail(403, FORBIDDEN_PLATFORM);
+  // A live Delhivery / Shiprocket booking: a Local trip would double-book the order.
+  for (const o of gateRows) {
+    const refusal = localTripRefusal(o.customData as any, o.roPoNumber);
+    if (refusal) return fail(409, refusal);
+  }
 
   // 1. Already on an active trip (the planner hides those orders, so check first for a clear message).
   const onTrip = await getActiveTripsMap(allOrderIds);
@@ -543,13 +549,18 @@ export async function bookTrip(user: SessionUser, input: BookTripInput): Promise
         // Lock the orders (stable order, no deadlocks) so two bookings of the same order serialise,
         // then re-check: the partial unique index only covers whole orders, not split ones.
         const locked: any[] = await tx.$queryRawUnsafe(
-          `SELECT "id", "channel", "roPoNumber", "courierPartner", "pickupDone", "isDeleted" FROM "ConsignmentOrder"
+          `SELECT "id", "channel", "roPoNumber", "courierPartner", "pickupDone", "isDeleted", "customData" FROM "ConsignmentOrder"
             WHERE "id" = ANY($1::text[]) ORDER BY "id" FOR UPDATE`,
           allOrderIds
         );
         const gone = locked.find((o) => o.pickupDone === true || o.isDeleted === true);
         if (gone || locked.length !== allOrderIds.length) {
           throw new TripConflict(409, `${gone?.roPoNumber ?? "An order"} is no longer ready for a local pickup`);
+        }
+        // Re-checked under the row lock: a Delhivery / Shiprocket booking may have started since.
+        for (const o of locked) {
+          const refusal = localTripRefusal(o.customData, o.roPoNumber);
+          if (refusal) throw new TripConflict(409, refusal);
         }
         const taken: any[] = await tx.$queryRawUnsafe(
           `SELECT o."orderId", t."number" FROM "LocalTripOrder" o JOIN "LocalTrip" t ON t."id" = o."tripId"

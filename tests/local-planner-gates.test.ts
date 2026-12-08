@@ -1,6 +1,7 @@
 /**
  * Local planner: the booking desk's gates apply to the planner too (needs Postgres).
  *   - "Book couriers" (courier.book) per platform, like PUT /api/orders/[id]/pickup-plan;
+ *   - no Local trip for an order live with Delhivery / Shiprocket (no double booking);
  * Run: npx tsx --test tests/local-planner-gates.test.ts (with DATABASE_URL pointing at a test database).
  */
 import { describe, it, before, after } from "node:test";
@@ -15,6 +16,7 @@ import { getStopPlan } from "../src/lib/local-planner-service";
 import { GET as planGet } from "../src/app/api/local-planner/plan/route";
 import { POST as tripsPost } from "../src/app/api/local-planner/trips/route";
 import { POST as tripCancel } from "../src/app/api/local-planner/trips/[id]/cancel/route";
+import { GET as overviewGet } from "../src/app/api/local-planner/overview/route";
 
 describe("local planner gates (needs Postgres)", () => {
   const stamp = Date.now();
@@ -98,6 +100,7 @@ describe("local planner gates (needs Postgres)", () => {
       orderIds.push(o.id);
     };
     for (const k of ["P1", "P2"]) await create(k);
+    await create("DL", { customData: { delhivery: { lrn: `LR-${stamp}` } } });
   });
 
   after(async () => {
@@ -163,5 +166,26 @@ describe("local planner gates (needs Postgres)", () => {
     assert.equal((await getActiveTripsMap([ids.P2])).get(ids.P2)?.id, trip.id);
     const session = await getSessionUser(new NextRequest(base, { headers: auth("booker") }));
     assert.ok(!(await getStopPlan(session!, stopKey))!.orders.some((o) => o.id === ids.P2), "the booked order left the planner");
+  });
+
+  it("2. an order live with Delhivery is unticked, disabled, left out of the counts and refused with 409", async () => {
+    const body = await plan("booker");
+    const row = body.orders.find((o: any) => o.id === ids.DL);
+    assert.ok(row, "the order is listed");
+    assert.equal(row.canBook, false);
+    assert.equal(row.defaultSelected, false);
+    assert.ok(String(row.blockedReason).startsWith("Booked with Delhivery"), row.blockedReason);
+
+    const ov = await overviewGet(new NextRequest("http://localhost:3001/api/local-planner/overview", { headers: auth("booker") }));
+    const stop = (await ov.json()).stops.find((s: any) => s.stopKey === stopKey);
+    const ticked = body.orders.filter((o: any) => o.defaultSelected).length;
+    assert.equal(stop.unplannedCount, ticked, "the sidebar / overview count only counts bookable orders");
+
+    const before = await tripCount();
+    const res = await book("booker", ["DL"]);
+    assert.equal(res.status, 409);
+    assert.ok((await res.json()).error.includes("already booked with Delhivery One"));
+    assert.equal(await tripCount(), before);
+    assert.notEqual((await db.consignmentOrder.findUnique({ where: { id: ids.DL } }))!.courierPartner, "Local");
   });
 });

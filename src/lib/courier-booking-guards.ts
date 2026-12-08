@@ -53,6 +53,21 @@ export function otherCarrierRefusal(carrier: "delhivery" | "shiprocket", customD
   }.`;
 }
 
+/** A live Delhivery or Shiprocket booking on the order (either carrier), or null. */
+export function activeApiCarrierBooking(customData: CustomData): string | null {
+  return activeDelhiveryBooking(customData) ?? activeShiprocketBooking(customData);
+}
+
+/**
+ * Refusal message when putting an order on a Local trip would double-book it (it is live with
+ * Delhivery or Shiprocket). Same wording style as otherCarrierRefusal.
+ */
+export function localTripRefusal(customData: CustomData, roPoNumber?: string | null): string | null {
+  const other = activeApiCarrierBooking(customData);
+  if (!other) return null;
+  return `${roPoNumber ? `${roPoNumber} is` : "This order is"} already booked with ${other}. Cancel that booking before booking a Local trip.`;
+}
+
 /**
  * Merges carrier box AWBs into customData.shippingLabelBarcodes — the string[] App 1's BoxTrace
  * dispatch gate checks scans against. Existing entries are kept in order; new ones are appended,

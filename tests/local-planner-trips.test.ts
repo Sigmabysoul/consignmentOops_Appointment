@@ -17,6 +17,7 @@ import {
   type TripOrderInfo,
 } from "../src/lib/local-trips";
 import { validateAssignment } from "../src/modules/local-planner";
+import { activeApiCarrierBooking, localTripRefusal } from "../src/lib/courier-booking-guards";
 import { getPickupPlansMap } from "../src/lib/pickup-plan";
 import { getPendingApprovalsMap } from "../src/lib/change-approvals";
 import { getStopPlan } from "../src/lib/local-planner-service";
@@ -173,6 +174,17 @@ describe("local planner trips: pure input checks", () => {
     assert.deepEqual(parseVehiclePatch({ driverPhone: null }), { ok: true, patch: { driverPhone: null } });
     assert.equal(parseVehiclePatch({ vehicleNo: 12 }).ok, false);
     assert.equal(parseVehiclePatch({ driverPhone: "9".repeat(41) }).ok, false);
+  });
+
+  it("localTripRefusal: a live Delhivery / Shiprocket booking blocks a Local trip, a cancelled one does not", () => {
+    assert.equal(localTripRefusal(null), null);
+    assert.equal(localTripRefusal({ delhivery: { lrn: "LR1", cancelled: true } }), null);
+    assert.equal(localTripRefusal({ shiprocket: { shipment: { state: "done" }, tracking: { status: "Cancelled" } } }), null);
+    const d = localTripRefusal({ delhivery: { lrn: "LR1" } }, "RO-1");
+    assert.ok(d && d.startsWith("RO-1 is already booked with Delhivery One (LR LR1)") && d.includes("before booking a Local trip"), String(d));
+    const s = localTripRefusal({ shiprocket: { shipment: { state: "submitting" } } });
+    assert.ok(s && s.startsWith("This order is already booked with Shiprocket Cargo"), String(s));
+    assert.equal(activeApiCarrierBooking({ delhivery: { manifest: { state: "pending" } } }), "Delhivery One (booking in progress)");
   });
 
   it("isUniqueViolation recognises Prisma raw (P2010 / 23505) and P2002 errors only", () => {
