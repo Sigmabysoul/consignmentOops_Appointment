@@ -3,7 +3,7 @@
  * stop. Visibility, channel scope and the booking-desk rules are the orders list's own.
  */
 import { db } from "./db";
-import { channelScopeWhere } from "./permissions";
+import { canBookCourier, channelScopeWhere } from "./permissions";
 import type { SessionUser } from "./types";
 import { APPOINTMENT_APP_VISIBILITY, BOOKING_FILTER_CONDITIONS } from "./order-filters";
 import { ORDER_LIST_INCLUDE } from "./order-include";
@@ -27,6 +27,9 @@ import {
 } from "../modules/local-planner";
 
 export type { PlannerOrderRow } from "./local-planner-orders";
+
+/** Shown next to an order the user may see but not book. */
+export const NO_BOOK_PERMISSION = "No 'Book couriers' permission on this platform";
 
 const round3 = (n: number) => Number(n.toFixed(3));
 
@@ -83,6 +86,8 @@ async function loadScope(user: SessionUser): Promise<Scope> {
     if (!bucket) continue;
     const input = orderToPlannerInput(order);
     const planned = plans.get(order.id)?.plannedPickupDate ?? null;
+    // Same gate as PUT /api/orders/[id]/pickup-plan: booking needs "Book couriers" on the platform.
+    const blockedReason = canBookCourier(user, order.channel) ? null : NO_BOOK_PERMISSION;
     const row: PlannerOrderRow = {
       id: order.id,
       roPoNumber: order.roPoNumber,
@@ -93,7 +98,9 @@ async function loadScope(user: SessionUser): Promise<Scope> {
       boxCount: summarizeCartons(order).totalBoxes || order.boxCount || 0,
       plannedPickupDate: planned,
       courierPartner: order.courierPartner ?? null,
-      defaultSelected: !planned,
+      defaultSelected: !planned && !blockedReason,
+      canBook: !blockedReason,
+      blockedReason,
     };
     bucket.rows.push(row);
     if (input) {
@@ -140,7 +147,8 @@ export async function getStopPlan(
 
   const orders = bucket.rows.filter((r) => bucket.inputs.has(r.id));
   const wanted = orderIds ? new Set(orderIds) : null;
-  const selected = orders.filter((r) => (wanted ? wanted.has(r.id) : r.defaultSelected));
+  // Orders the user may not book are never planned, even when asked for.
+  const selected = orders.filter((r) => r.canBook && (wanted ? wanted.has(r.id) : r.defaultSelected));
   const plan = planStop(selected.map((r) => bucket.inputs.get(r.id)!), trucks, tolerances);
 
   return { stop: bucket.stop, orders, needsSizes: bucket.needsSizes, trucks, plan };

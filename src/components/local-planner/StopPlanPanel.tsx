@@ -168,7 +168,9 @@ export function StopPlanPanel({
   }
 
   const { orders, needsSizes, plan } = data;
-  const allOn = orders.length > 0 && orders.every((o) => selected?.has(o.id));
+  // Orders the user may not book (no permission, or booked with another carrier) stay unticked and disabled.
+  const bookable = orders.filter((o) => o.canBook);
+  const allOn = bookable.length > 0 && bookable.every((o) => selected?.has(o.id));
   const labels = draft.map((v, i) => `vehicle ${i + 1} (${trucksById.get(v.truckId)?.name ?? "?"})`);
 
   return (
@@ -194,7 +196,7 @@ export function StopPlanPanel({
             <thead>
               <tr>
                 <th className="ui-th w-8">
-                  <input type="checkbox" checked={allOn} onChange={(e) => toggle(orders.map((o) => o.id), e.target.checked)} aria-label="Tick every order" />
+                  <input type="checkbox" checked={allOn} disabled={bookable.length === 0} onChange={(e) => toggle(bookable.map((o) => o.id), e.target.checked)} aria-label="Tick every order" />
                 </th>
                 <th className="ui-th">RO/PO</th>
                 <th className="ui-th">Platform</th>
@@ -215,7 +217,14 @@ export function StopPlanPanel({
               {orders.map((o) => (
                 <tr key={o.id} className="ui-tr">
                   <td className="ui-td">
-                    <input type="checkbox" checked={!!selected?.has(o.id)} onChange={(e) => toggle([o.id], e.target.checked)} aria-label={`Plan ${o.roPoNumber}`} />
+                    <input
+                      type="checkbox"
+                      checked={o.canBook && !!selected?.has(o.id)}
+                      disabled={!o.canBook}
+                      title={o.blockedReason ?? undefined}
+                      onChange={(e) => toggle([o.id], e.target.checked)}
+                      aria-label={`Plan ${o.roPoNumber}`}
+                    />
                   </td>
                   <td className="ui-td ui-mono font-semibold">{o.roPoNumber}</td>
                   <td className="ui-td">
@@ -225,6 +234,7 @@ export function StopPlanPanel({
                   <td className="ui-td ui-mono text-right">{formatCbm(o.cbm)}</td>
                   <td className="ui-td ui-mono text-right">{formatCbm(o.cbmWithBuffer)}</td>
                   <td className="ui-td ui-muted">
+                    {o.blockedReason && <span className="mr-1 font-medium text-amber-700">{o.blockedReason} ·</span>}
                     {o.plannedPickupDate
                       ? `Planned ${formatDateDisplay(o.plannedPickupDate)}${o.courierPartner ? ` · ${o.courierPartner}` : ""}`
                       : "Not booked yet"}

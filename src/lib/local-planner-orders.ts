@@ -13,6 +13,10 @@ export interface PlannerOrderRow {
   plannedPickupDate: string | null;
   courierPartner: string | null;
   defaultSelected: boolean;
+  /** False when the user may not book this order here (no "Book couriers" on its platform, or a live carrier booking). */
+  canBook: boolean;
+  /** Short reason shown next to a disabled order; null when it can be booked. */
+  blockedReason: string | null;
 }
 
 /** The planner input for an order, or null unless every carton size is known and the CBM is positive. */

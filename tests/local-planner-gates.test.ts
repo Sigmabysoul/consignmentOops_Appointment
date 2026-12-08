@@ -1,0 +1,167 @@
+/**
+ * Local planner: the booking desk's gates apply to the planner too (needs Postgres).
+ *   - "Book couriers" (courier.book) per platform, like PUT /api/orders/[id]/pickup-plan;
+ * Run: npx tsx --test tests/local-planner-gates.test.ts (with DATABASE_URL pointing at a test database).
+ */
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
+import { db } from "../src/lib/db";
+import { createSession, getSessionUser } from "../src/lib/auth";
+import { FORBIDDEN_PLATFORM } from "../src/lib/permissions";
+import { ensureLocalPlannerTables, getPlannerConfig, savePlannerConfig } from "../src/lib/local-planner-storage";
+import { getActiveTripsMap } from "../src/lib/local-trips";
+import { getStopPlan } from "../src/lib/local-planner-service";
+import { GET as planGet } from "../src/app/api/local-planner/plan/route";
+import { POST as tripsPost } from "../src/app/api/local-planner/trips/route";
+import { POST as tripCancel } from "../src/app/api/local-planner/trips/[id]/cancel/route";
+
+describe("local planner gates (needs Postgres)", () => {
+  const stamp = Date.now();
+  const base = "http://localhost:3001/api/local-planner/trips";
+  let channel = "";
+  const userIds: string[] = [];
+  const tokens: Record<string, string> = {};
+  let presetId = "";
+  let stopKey = "";
+  let truckId = "";
+  const ids: Record<string, string> = {};
+  const orderIds: string[] = [];
+  let original: Awaited<ReturnType<typeof getPlannerConfig>>["settings"] | null = null;
+  let hadSettings = false;
+  const ro = (k: string) => `LPG-${k}-${stamp}`;
+  const auth = (who: string) => ({ Authorization: `Bearer ${tokens[who]}`, "Content-Type": "application/json" });
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const book = (who: string, keys: string[]) =>
+    tripsPost(
+      new NextRequest(base, {
+        method: "POST",
+        headers: auth(who),
+        body: JSON.stringify({ stopKey, pickupDate: inDays(1), vehicles: [{ truckId, loads: keys.map((k) => ({ orderId: ids[k], boxes: null })) }] }),
+      })
+    );
+  const plan = async (who: string) =>
+    (await planGet(new NextRequest(`http://localhost:3001/api/local-planner/plan?stop=${encodeURIComponent(stopKey)}`, { headers: auth(who) }))).json();
+  const tripCount = async () =>
+    Number(((await db.$queryRawUnsafe(`SELECT COUNT(*)::int AS "n" FROM "LocalTrip" WHERE "stopKey" = $1`, stopKey)) as any[])[0].n);
+
+  const makeUser = async (who: string, actions: string[], globals: string[] = [], channels: string[] = [channel]) => {
+    const u = await db.user.create({
+      data: {
+        username: `test-lpg-${who}-${stamp}`,
+        name: `LPG ${who}`,
+        passwordHash: "x",
+        globalPermissions: globals,
+        permissions: { create: channels.map((c) => ({ channel: c, actions })) },
+      },
+    });
+    userIds.push(u.id);
+    tokens[who] = await createSession(u.id);
+    return u;
+  };
+
+  before(async () => {
+    await ensureLocalPlannerTables();
+    const rows: any[] = await db.$queryRawUnsafe(`SELECT 1 FROM "LocalPlannerSettings" WHERE "id" = 'default'`);
+    hadSettings = rows.length > 0;
+    original = (await getPlannerConfig()).settings;
+
+    const platform = await db.platform.findFirst();
+    assert(platform, "a platform must exist");
+    channel = platform.code;
+
+    await makeUser("desk", ["order.view", "logistics.desk"]);
+    await makeUser("booker", ["order.view", "logistics.desk", "courier.book"]);
+
+    const preset = await db.clientPreset.create({
+      data: { code: `TEST-LPG-${stamp}`, name: `Test LPG Warehouse ${stamp}`, channel, city: "Testville", address: `${stamp} Gate Road`, isActive: true },
+    });
+    presetId = preset.id;
+    stopKey = `addr:${stamp} gate road`;
+
+    const saved = await savePlannerConfig(
+      {
+        settings: { localPresetIds: [...(original?.localPresetIds ?? []), presetId], loadBufferPct: 15, overloadPct: 2 },
+        trucks: [{ name: `LPG Truck ${stamp}`, capacityCbm: 6 }],
+      },
+      "test"
+    );
+    truckId = saved.trucks.find((t) => t.name === `LPG Truck ${stamp}`)!.id;
+    await savePlannerConfig({ rates: [...saved.rates, { stopKey, truckId, ratePerTrip: 1500 }] }, "test");
+
+    const box = { boxCount: 2, lengthCm: 50, widthCm: 40, heightCm: 30 }; // 0.12 CBM
+    const create = async (k: string, extra: Record<string, unknown> = {}) => {
+      const o = await db.consignmentOrder.create({
+        data: { channel, roPoNumber: ro(k), status: "Packed", boxesPacked: true, clientId: presetId, items: { create: [box] }, ...extra } as any,
+      });
+      ids[k] = o.id;
+      orderIds.push(o.id);
+    };
+    for (const k of ["P1", "P2"]) await create(k);
+  });
+
+  after(async () => {
+    const trips: any[] = await db.$queryRawUnsafe(`SELECT "id" FROM "LocalTrip" WHERE "stopKey" = $1`, stopKey);
+    const tids = trips.map((t) => t.id as string);
+    if (tids.length) {
+      await db.$executeRawUnsafe(`DELETE FROM "LocalTripOrder" WHERE "tripId" = ANY($1::text[])`, tids);
+      await db.$executeRawUnsafe(`DELETE FROM "LocalTripVehicle" WHERE "tripId" = ANY($1::text[])`, tids);
+      await db.$executeRawUnsafe(`DELETE FROM "LocalTrip" WHERE "id" = ANY($1::text[])`, tids);
+    }
+    if (orderIds.length) {
+      await db.$executeRawUnsafe(`DELETE FROM "LocalTripOrder" WHERE "orderId" = ANY($1::text[])`, orderIds);
+      await db.$executeRawUnsafe(`DELETE FROM "LogisticsChangeApproval" WHERE "orderId" = ANY($1::text[])`, orderIds).catch(() => 0);
+      await db.$executeRawUnsafe(`DELETE FROM "LogisticsPickupPlanHistory" WHERE "orderId" = ANY($1::text[])`, orderIds).catch(() => 0);
+      await db.$executeRawUnsafe(`DELETE FROM "LogisticsPickupPlan" WHERE "orderId" = ANY($1::text[])`, orderIds).catch(() => 0);
+      await db.auditLog.deleteMany({ where: { orderId: { in: orderIds } } });
+      await db.orderStatusHistory.deleteMany({ where: { orderId: { in: orderIds } } });
+      await db.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
+      await db.consignmentOrder.deleteMany({ where: { id: { in: orderIds } } });
+    }
+    await db.$executeRawUnsafe(`DELETE FROM "LocalPlannerStopRate" WHERE "stopKey" = $1`, stopKey);
+    if (truckId) {
+      await db.$executeRawUnsafe(`DELETE FROM "LocalPlannerStopRate" WHERE "truckId" = $1`, truckId);
+      await db.$executeRawUnsafe(`DELETE FROM "LocalPlannerTruck" WHERE "id" = $1`, truckId);
+    }
+    if (hadSettings && original) {
+      await db.$executeRawUnsafe(
+        `UPDATE "LocalPlannerSettings" SET "localPresetIds" = $2::text[], "loadBufferPct" = $3, "overloadPct" = $4 WHERE "id" = $1`,
+        "default", original.localPresetIds, original.loadBufferPct, original.overloadPct
+      );
+    } else {
+      await db.$executeRawUnsafe(`DELETE FROM "LocalPlannerSettings" WHERE "id" = 'default'`);
+    }
+    if (presetId) await db.clientPreset.deleteMany({ where: { id: presetId } });
+    if (userIds.length) await db.user.deleteMany({ where: { id: { in: userIds } } });
+  });
+
+  it("1a. a desk-only user sees the orders unticked and disabled, and gets 403 on book", async () => {
+    const body = await plan("desk");
+    const row = body.orders.find((o: any) => o.id === ids.P1);
+    assert.ok(row, "the order is listed");
+    assert.equal(row.canBook, false);
+    assert.equal(row.defaultSelected, false);
+    assert.ok(row.blockedReason);
+    assert.equal(body.plan.best, null, "nothing is planned for orders the user can't book");
+
+    const before = await tripCount();
+    const res = await book("desk", ["P1"]);
+    assert.equal(res.status, 403);
+    assert.equal((await res.json()).error, FORBIDDEN_PLATFORM);
+    assert.equal(await tripCount(), before);
+    assert.equal((await getActiveTripsMap([ids.P1])).size, 0);
+  });
+
+  it("1b. a desk-only user cannot cancel a trip booked by someone with courier.book", async () => {
+    const res = await book("booker", ["P2"]);
+    assert.equal(res.status, 201, await res.clone().text());
+    const { trip } = await res.json();
+    const cancel = await tripCancel(new NextRequest(`${base}/${trip.id}/cancel`, { method: "POST", headers: auth("desk") }), {
+      params: Promise.resolve({ id: trip.id }),
+    });
+    assert.equal(cancel.status, 403);
+    assert.equal((await getActiveTripsMap([ids.P2])).get(ids.P2)?.id, trip.id);
+    const session = await getSessionUser(new NextRequest(base, { headers: auth("booker") }));
+    assert.ok(!(await getStopPlan(session!, stopKey))!.orders.some((o) => o.id === ids.P2), "the booked order left the planner");
+  });
+});

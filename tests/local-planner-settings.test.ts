@@ -228,7 +228,7 @@ describe("local planner plan API (needs Postgres)", () => {
         name: "LP plan",
         passwordHash: "x",
         globalPermissions: [],
-        permissions: { create: [{ channel, actions: ["order.view", "logistics.desk"] }] },
+        permissions: { create: [{ channel, actions: ["order.view", "logistics.desk", "courier.book"] }] },
       },
     });
     userId = user.id;

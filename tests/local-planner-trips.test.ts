@@ -226,7 +226,7 @@ describe("local planner trips: book, reschedule, cancel (needs Postgres)", () =>
     const platform = await db.platform.findFirst();
     assert(platform, "a platform must exist");
     channel = platform.code;
-    const perms = { create: [{ channel, actions: ["order.view", "logistics.desk"] }] };
+    const perms = { create: [{ channel, actions: ["order.view", "logistics.desk", "courier.book"] }] };
     const user = await db.user.create({
       data: { username: `test-lpt-${stamp}`, name: "LPT senior", passwordHash: "x", globalPermissions: [], permissions: perms },
     });

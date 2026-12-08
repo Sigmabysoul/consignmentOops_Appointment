@@ -12,7 +12,7 @@
 import { randomUUID } from "crypto";
 import { db } from "./db";
 import type { SessionUser } from "./types";
-import { channelScopeWhere, channelsWith, isJuniorLogistics } from "./permissions";
+import { FORBIDDEN_PLATFORM, canBookCourier, channelScopeWhere, channelsWith, isJuniorLogistics } from "./permissions";
 import { getChannelAliases } from "./channel-aliases";
 import { ensureLocalPlannerTables, getPlannerConfig } from "./local-planner-storage";
 import { getStopPlan } from "./local-planner-service";
@@ -461,6 +461,13 @@ export async function bookTrip(user: SessionUser, input: BookTripInput): Promise
   const allOrderIds = Array.from(new Set(input.vehicles.flatMap((v) => v.loads.map((l) => l.orderId))));
   if (!allOrderIds.length) return fail(400, "At least one order is required");
 
+  // 0. Same platform gate as PUT /api/orders/[id]/pickup-plan: booking needs "Book couriers".
+  const gateRows = await db.consignmentOrder.findMany({
+    where: { id: { in: allOrderIds } },
+    select: { id: true, channel: true },
+  });
+  if (gateRows.some((o) => !canBookCourier(user, o.channel))) return fail(403, FORBIDDEN_PLATFORM);
+
   // 1. Already on an active trip (the planner hides those orders, so check first for a clear message).
   const onTrip = await getActiveTripsMap(allOrderIds);
   if (onTrip.size) {
@@ -681,6 +688,8 @@ async function loadTripForWrite(user: SessionUser, tripId: string) {
     },
   });
   if (orders.length !== ids.length) return { error: fail(404, "Trip not found") } as const;
+  // Same platform gate as PUT /api/orders/[id]/pickup-plan: changing the booking needs "Book couriers".
+  if (orders.some((o) => !canBookCourier(user, o.channel))) return { error: fail(403, FORBIDDEN_PLATFORM) } as const;
   if (t.status === "CANCELLED") return { error: fail(409, `Trip T-${Number(t.number)} is cancelled`) } as const;
   return { number: Number(t.number), orders } as const;
 }
