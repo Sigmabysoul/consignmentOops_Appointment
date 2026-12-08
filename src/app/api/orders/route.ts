@@ -346,10 +346,12 @@ export async function GET(req: NextRequest) {
     // pickup only for dispatched orders.
     const orderIds = orders.map((o) => o.id);
     const dispatchedIds = orders.filter((o) => hasInTransitMarker(o)).map((o) => o.id);
+    // Planned ("should pick up") dates load for every order: every desk shows them next to the main
+    // app's pickup date. Local trips still only matter before pickup.
     const planIds = tab === "appointment" ? [] : orders.filter((o) => !hasInTransitMarker(o)).map((o) => o.id);
     const [notesMap, plansMap, tripsMap, dispatchHistory, dispatchAudits, approvalsMap] = await Promise.all([
       getAppointmentNotesMap(orderIds),
-      planIds.length ? getPickupPlansMap(planIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof getPickupPlansMap>>),
+      orderIds.length ? getPickupPlansMap(orderIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof getPickupPlansMap>>),
       // Local planner trip tag ("Trip T-<n>"); a planner storage problem never breaks the list.
       planIds.length
         ? getActiveTripsMap(planIds).catch((err: any) => {

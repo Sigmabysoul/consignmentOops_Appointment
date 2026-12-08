@@ -362,7 +362,15 @@ export function OrderDetailsDrawer({
                       {order.client?.name ? `${order.client.name} (${order.client.code})` : "—"}
                     </Field>
                     <Field label="Destination warehouse">{order.warehouseName || "—"}</Field>
-                    <Field label="Pickup date">{formatDateDisplay(order.pickupDate)}</Field>
+                    <Field label="Pickup date (main app)">{formatDateDisplay(order.pickupDate)}</Field>
+                    <Field label="Should pick up">
+                      {(() => {
+                        const plan = detailedOrder?.pickupPlan ?? order.pickupPlan;
+                        return plan
+                          ? `${formatDateDisplay(plan.plannedPickupDate)}${plan.rescheduleCount ? ` · moved ${plan.rescheduleCount}×` : ""}`
+                          : "Not booked";
+                      })()}
+                    </Field>
                     {roExpiry && (
                       <Field label="RO expiry date">
                         <span className="text-amber-700">{formatDateDisplay(roExpiry)}</span>

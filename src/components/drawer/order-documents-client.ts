@@ -1,4 +1,4 @@
-import type { DocumentSlotConfig } from "@/lib/order-documents";
+import { MAX_DOCUMENT_BYTES, type DocumentSlotConfig } from "@/lib/order-documents";
 
 export type UploadTone = "success" | "info" | "error";
 
@@ -51,13 +51,17 @@ export async function uploadOrderDocument(orderId: string, slot: DocumentSlotCon
   if (!slot.extensions.includes(ext)) {
     return { ok: false, message: `${slot.label} must be one of: ${slot.extensions.join(", ")}`, tone: "error", orderChanged: false };
   }
+  if (file.size > MAX_DOCUMENT_BYTES) {
+    const mb = (file.size / (1024 * 1024)).toFixed(1);
+    return { ok: false, message: `${slot.label} is ${mb} MB; the maximum is ${MAX_DOCUMENT_BYTES / (1024 * 1024)} MB.`, tone: "error", orderChanged: false };
+  }
   try {
     const form = new FormData();
     form.append("slot", slot.slot);
     form.append("file", file);
     const res = await fetch(`/api/orders/${orderId}/documents`, { method: "POST", body: form });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Upload failed");
+    if (!res.ok) throw new Error(data.error || `Upload failed (HTTP ${res.status})`);
 
     if (slot.slot === "SHIPPING_LABEL") {
       const n = Number(data.extractedBarcodeCount) || 0;

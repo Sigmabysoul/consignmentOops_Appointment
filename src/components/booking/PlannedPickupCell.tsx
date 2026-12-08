@@ -6,6 +6,7 @@ import { DateInput } from "@/components/ui/DateInput";
 import { useToast } from "@/components/ui/Toast";
 import { formatDateDisplay, formatDateInputValue, formatDateTimeDisplay, istDayStart } from "@/lib/date-utils";
 import { getPickupPlanState } from "@/lib/pickup-plan-state";
+import { PickupDates } from "@/components/ui/PickupDates";
 import { AlertTriangle, CalendarClock, CalendarPlus, Edit2, History, PackageCheck, X } from "lucide-react";
 
 interface PlannedPickupCellProps {
@@ -124,6 +125,9 @@ export function PlannedPickupCell({ order, onSaved }: PlannedPickupCellProps) {
       </button>
 
       {state === "missed" && <span className="text-[11px] font-medium text-rose-700">Not picked up: move the date</span>}
+
+      {/* The main app's pickup date, shown beside the "should pick up" date above. */}
+      <PickupDates order={order} hideShould />
 
       {plan && plan.rescheduleCount > 0 && (
         <span className="inline-flex items-center gap-1 text-[11px] text-slate-500" title={historyTitle}>

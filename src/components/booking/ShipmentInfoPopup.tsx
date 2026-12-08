@@ -56,7 +56,8 @@ export function ShipmentInfoPopup({ order, onClose }: { order: AppointmentOrder 
     { label: "Weight", value: summary.totalWeightKg !== null ? `${formatDecimalNumber(summary.totalWeightKg)} kg` : "—" },
     { label: "CBM", value: summary.totalCbm !== null ? summary.totalCbm.toFixed(3) : "—" },
     { label: "Packed", value: packedAt ? formatDateTimeDisplay(packedAt) : "—" },
-    { label: "Planned pickup", value: order.pickupPlan?.plannedPickupDate ? formatDateDisplay(order.pickupPlan.plannedPickupDate) : "Not booked" },
+    { label: "Pickup date", value: order.pickupDate ? formatDateDisplay(order.pickupDate) : "—" },
+    { label: "Should pick up", value: order.pickupPlan?.plannedPickupDate ? formatDateDisplay(order.pickupPlan.plannedPickupDate) : "Not booked" },
     { label: "Courier", value: order.courierPartner || "—" },
     { label: "LR no.", value: lr || "Not booked", copyable: Boolean(lr) },
   ];

@@ -6,7 +6,7 @@ import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
 import { ConsignmentStatusStack } from "@/components/booking/ConsignmentStatusStack";
 import { getOrderTone } from "@/lib/order-tone";
-import { formatDateDisplay } from "@/lib/date-utils";
+import { PickupDates } from "@/components/ui/PickupDates";
 import { Building, ExternalLink, Hourglass, Lock, Package, Eye } from "lucide-react";
 
 interface UpcomingViewProps {
@@ -63,7 +63,7 @@ export function UpcomingView({
               <th className="ui-th whitespace-nowrap">Progress in main app</th>
               <th className="ui-th whitespace-nowrap">Boxes</th>
               <th className="ui-th whitespace-nowrap">Destination</th>
-              <th className="ui-th whitespace-nowrap">Added · RO expiry</th>
+              <th className="ui-th whitespace-nowrap">Pickup · Should pick up</th>
               <th className="ui-th whitespace-nowrap text-right">Actions</th>
             </tr>
           </thead>
@@ -81,8 +81,6 @@ export function UpcomingView({
             ) : (
               orders.map((order) => {
                 const boxes = knownBoxCount(order);
-                const expiry = order.roExpiryDate ? new Date(order.roExpiryDate) : null;
-                const expired = !!expiry && expiry.getTime() < Date.now();
                 return (
                   <tr
                     key={order.id}
@@ -130,13 +128,8 @@ export function UpcomingView({
                         </div>
                       </div>
                     </td>
-                    <td className="ui-td whitespace-nowrap tabular-nums">
-                      <div className="text-slate-800">{formatDateDisplay(order.createdAt)}</div>
-                      {expiry && (
-                        <div className={`text-[11px] ${expired ? "font-semibold text-rose-600" : "text-slate-500"}`}>
-                          Expires {formatDateDisplay(order.roExpiryDate)}
-                        </div>
-                      )}
+                    <td className="ui-td">
+                      <PickupDates order={order} />
                     </td>
                     <td className="ui-td text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-0.5">

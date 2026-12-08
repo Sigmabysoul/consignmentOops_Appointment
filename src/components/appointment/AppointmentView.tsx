@@ -35,6 +35,7 @@ import {
   Upload,
 } from "lucide-react";
 import { isPodPendingOrder } from "@/lib/order-filters";
+import { PickupDates } from "@/components/ui/PickupDates";
 
 interface AppointmentViewProps {
   orders: AppointmentOrder[];
@@ -306,6 +307,8 @@ export function AppointmentView({
                               {order.actualPickupDate ? formatDateTimeDisplay(order.actualPickupDate) : "time not recorded"}
                             </span>
                           </div>
+
+                          <PickupDates order={order} />
 
                           {order.courierPartner && (
                             <div className="flex items-center gap-1 text-xs text-slate-600">

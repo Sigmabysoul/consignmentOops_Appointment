@@ -195,6 +195,16 @@ export function TimelineView({
                       <dt className="ui-muted">Master AWB</dt>
                       <dd className="ui-mono truncate text-slate-700">{order.trackingId || "No AWB"}</dd>
                     </div>
+                    <div className="min-w-0">
+                      <dt className="ui-muted">Pickup date</dt>
+                      <dd className="font-medium tabular-nums text-slate-900">{order.pickupDate ? formatDateDisplay(order.pickupDate) : "—"}</dd>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="ui-muted">Should pick up</dt>
+                      <dd className="font-medium tabular-nums text-slate-900">
+                        {order.pickupPlan ? formatDateDisplay(order.pickupPlan.plannedPickupDate) : "Not booked"}
+                      </dd>
+                    </div>
                   </dl>
 
                   {/* Private note */}

@@ -480,23 +480,53 @@ async function handOffToMainApp(params: {
     },
   });
 
-  /** Removes the stored file unless the main app finished processing it (e.g. reply lost). */
-  const discard = async () => {
+  const handoffStatus = async (): Promise<string | null> => {
     const stored = await db.orderDocument.findUnique({ where: { id: docId }, select: { extractedData: true } }).catch(() => null);
-    const status = (stored?.extractedData as any)?.[LOGISTICS_HANDOFF_KEY]?.status;
-    if (stored && status !== "done") await db.orderDocument.delete({ where: { id: docId } }).catch(() => {});
-    return status === "done";
+    return stored ? (stored.extractedData as any)?.[LOGISTICS_HANDOFF_KEY]?.status ?? null : null;
+  };
+
+  /**
+   * After a lost reply (timeout, proxy 502/504), the main app may still be working on the file.
+   * Wait for it to leave "processing" instead of deleting a label the main app is about to (or
+   * already did) attach: deleting it left the order pointing at a missing label file.
+   */
+  const settle = async (): Promise<string | null> => {
+    let status = await handoffStatus();
+    const until = Date.now() + 60_000;
+    while (status === "processing" && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 2_000));
+      status = await handoffStatus();
+    }
+    return status;
+  };
+
+  /** Removes the stored file unless the main app finished (or is still) processing it. */
+  const discard = async (): Promise<"done" | "processing" | "removed"> => {
+    const status = await settle();
+    if (status === "done") return "done";
+    if (status === "processing") return "processing";
+    await db.orderDocument.delete({ where: { id: docId } }).catch(() => {});
+    return "removed";
+  };
+
+  const stillProcessing: HandoffResult = {
+    ok: false,
+    httpStatus: 504,
+    code: "MAIN_APP_SLOW",
+    error: `The main app is still reading the ${slotLabel.toLowerCase()}. It is saved; refresh in a minute to see it (do not upload it again).`,
   };
 
   let res: Response;
   try {
     res = await fetch(`${consignmentAppUrl()}/api/documents/${docId}/process`, {
       method: "POST",
-      signal: AbortSignal.timeout(90_000),
+      signal: AbortSignal.timeout(120_000),
     });
   } catch (err) {
     console.error("[documents] main app unreachable:", err);
-    if (await discard()) return { ok: true, data: {} };
+    const outcome = await discard();
+    if (outcome === "done") return { ok: true, data: await processedData() };
+    if (outcome === "processing") return stillProcessing;
     return {
       ok: false,
       httpStatus: 502,
@@ -504,9 +534,12 @@ async function handOffToMainApp(params: {
       error: `The main consignment app could not be reached, so the ${slotLabel.toLowerCase()} was not saved. Try again, or upload it in the main app.`,
     };
   }
-  const data: any = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    await discard();
+  const data: any = await res.json().catch(() => null);
+  if (!res.ok || !data) {
+    // A proxy timeout (502/504, HTML body) is not the main app refusing the file: check what happened.
+    const outcome = await discard();
+    if (outcome === "done") return { ok: true, data: await processedData() };
+    if (outcome === "processing") return stillProcessing;
     return {
       ok: false,
       httpStatus: res.status >= 400 && res.status < 500 ? res.status : 502,
@@ -514,6 +547,23 @@ async function handOffToMainApp(params: {
     };
   }
   return { ok: true, data };
+
+  /** What the main app recorded on the document when its reply was lost. */
+  async function processedData(): Promise<any> {
+    const stored = await db.orderDocument.findUnique({ where: { id: docId }, select: { extractedData: true } }).catch(() => null);
+    const ex = (stored?.extractedData as any) || {};
+    return {
+      extractedBarcodeCount: Number(ex.barcodeCount) || 0,
+      appointmentSlip: {
+        appointmentId: ex.appointmentId ?? null,
+        appointmentDate: ex.appointmentDate ?? null,
+        appointmentSlot: ex.appointmentSlot ?? null,
+        updatedFields: [],
+        unreadFields: [],
+        deniedFields: [],
+      },
+    };
+  }
 }
 
 /** Junior logistics manager: recorded as "Needs approval" once it succeeds. */

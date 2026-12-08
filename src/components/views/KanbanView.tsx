@@ -308,7 +308,7 @@ export function KanbanView({
                         </div>
 
                         {/* Master AWB and dates */}
-                        {(order.trackingId || order.appointmentDate || order.pickupDate) && (
+                        {(order.trackingId || order.appointmentDate || order.pickupDate || order.pickupPlan) && (
                           <dl className="space-y-1 border-t border-slate-100 pt-2 text-[11px]">
                             {order.trackingId && (
                               <div className="flex items-center gap-1.5">
@@ -329,11 +329,20 @@ export function KanbanView({
                               </div>
                             )}
 
-                            {order.pickupDate && !order.appointmentDate && (
+                            {(order.pickupDate || order.pickupPlan) && (
                               <div className="flex items-center gap-1.5">
                                 <Clock className="h-3 w-3 shrink-0 text-slate-400" />
                                 <dt className="text-slate-500">Pickup</dt>
-                                <dd className="tabular-nums font-medium text-slate-900">{formatDateDisplay(order.pickupDate)}</dd>
+                                <dd className="tabular-nums font-medium text-slate-900">{order.pickupDate ? formatDateDisplay(order.pickupDate) : "—"}</dd>
+                              </div>
+                            )}
+                            {(order.pickupDate || order.pickupPlan) && (
+                              <div className="flex items-center gap-1.5">
+                                <Clock className="h-3 w-3 shrink-0 text-violet-400" />
+                                <dt className="text-slate-500">Should pick up</dt>
+                                <dd className="tabular-nums font-medium text-slate-900">
+                                  {order.pickupPlan ? formatDateDisplay(order.pickupPlan.plannedPickupDate) : "Not booked"}
+                                </dd>
                               </div>
                             )}
                           </dl>

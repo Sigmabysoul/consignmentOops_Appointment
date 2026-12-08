@@ -14,6 +14,7 @@ import { getActiveTripsMap, ON_LOCAL_TRIP, onLocalTripMessage } from "@/lib/loca
 import { ensureLocalPlannerTables } from "@/lib/local-planner-storage";
 import { parseOptionalNumber, roundTo2 } from "@/lib/number-input";
 import { db } from "@/lib/db";
+import { getPickupPlansMap } from "@/lib/pickup-plan";
 import { parseDateInput, isSameIstDay, istDayStart } from "@/lib/date-utils";
 import { extractBoxDimensionGroups } from "@/lib/dimension-helper";
 import {
@@ -62,6 +63,7 @@ export async function GET(
       getSingleAppointmentNote(id),
       getPendingApprovalsForOrder(id),
     ]);
+    const pickupPlan = order ? (await getPickupPlansMap([id])).get(id) ?? null : null;
 
     if (!order || !isVisibleInAppointmentApp(order) || !canSeeOrder(user, order.channel)) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
@@ -78,6 +80,7 @@ export async function GET(
         personalNoteUpdatedAt: personalNoteItem?.updatedAt ? personalNoteItem.updatedAt.toISOString() : null,
         personalNoteUpdatedBy: personalNoteItem?.updatedBy || null,
         pendingApprovals,
+        pickupPlan,
       },
     });
   } catch (error: any) {
