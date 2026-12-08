@@ -97,6 +97,8 @@ export interface AppointmentOrder {
   pickupPlan?: PickupPlan | null;
   /** Junior logistics changes on this order waiting for the senior ("Needs approval"). */
   pendingApproval?: PendingApprovalSummary | null;
+  /** The active local planner trip this order is booked on ("Trip T-<n>" tag), else null. */
+  localTrip?: { id: string; number: number } | null;
   /** Drawer only: the pending changes themselves. */
   pendingApprovals?: ChangeApproval[];
   client?: {

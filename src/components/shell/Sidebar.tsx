@@ -21,6 +21,7 @@ import {
   Package,
   Route,
   ShieldCheck,
+  Truck,
   X,
 } from "lucide-react";
 import { findParent, targetHref, type NavItem, type NavTarget, type ShellCounts } from "./nav-config";
@@ -34,6 +35,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   folder: FolderOpen,
   calculator: Calculator,
   external: ExternalLink,
+  truck: Truck,
 };
 
 export const SIDEBAR_EXPANDED = 228;

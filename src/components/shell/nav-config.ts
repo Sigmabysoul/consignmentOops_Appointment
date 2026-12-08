@@ -85,6 +85,7 @@ export const NAV: NavItem[] = [
   { key: "approvals", label: "Approvals", icon: "shield", target: { href: "/approvals" }, count: "approvals", alert: true, seniorOnly: true, hint: "Junior logistics changes waiting for your approval" },
   { key: "documents", label: "Documents & RO vault", icon: "folder", target: { href: "/documents" }, hint: "Invoices, labels, appointment slips, e-way bills, dockets and PODs" },
   { key: "presets", label: "Rate presets", icon: "calculator", target: { action: "presets" }, hint: "OM Logistics rate cards, fuel surcharge, ODA matrix and courier presets" },
+  { key: "local-planner", label: "Local planner", icon: "truck", target: { href: "/local-planner" }, count: "localPlannerCount", hint: "Plan and book local trucks for mainly-local warehouses" },
   { key: "consignment", label: "Consignment app", icon: "external", target: { href: CONSIGNMENT_APP_URL, external: true }, hint: "Open the main consignment app" },
 ];
 

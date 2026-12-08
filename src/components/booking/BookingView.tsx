@@ -2,6 +2,7 @@
 
 import { getOrderTone } from "@/lib/order-tone";
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   AppointmentOrder,
   CourierPresetItem,
@@ -223,6 +224,16 @@ export function BookingView({
                               {order.roPoNumber}
                             </button>
                             <NeedsApprovalBadge summary={order.pendingApproval} />
+                            {order.localTrip && (
+                              <Link
+                                href="/local-planner"
+                                onClick={(e) => e.stopPropagation()}
+                                className="ui-chip hover:bg-ink-50"
+                                title="Booked on a local planner trip"
+                              >
+                                Trip T-{order.localTrip.number}
+                              </Link>
+                            )}
                             <button
                               type="button"
                               onClick={(e) => {
