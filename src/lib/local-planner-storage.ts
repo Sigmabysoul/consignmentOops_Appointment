@@ -113,6 +113,8 @@ export async function ensureLocalPlannerTables(client: any = db): Promise<void> 
       "active" BOOLEAN NOT NULL DEFAULT true,
       CONSTRAINT "LocalTripOrder_pkey" PRIMARY KEY ("id")
     )`);
+  // A split order's box makeup on this vehicle ([{ cbmPerBox, count }]); null for a whole order.
+  await client.$executeRawUnsafe(`ALTER TABLE "LocalTripOrder" ADD COLUMN IF NOT EXISTS "boxGroups" JSONB`);
   await client.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "LocalTripVehicle_tripId_idx" ON "LocalTripVehicle" ("tripId")`);
   await client.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "LocalTripOrder_tripId_idx" ON "LocalTripOrder" ("tripId")`);
   await client.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS "LocalTripOrder_orderId_idx" ON "LocalTripOrder" ("orderId")`);

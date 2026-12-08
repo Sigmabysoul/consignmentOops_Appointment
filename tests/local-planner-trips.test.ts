@@ -8,7 +8,15 @@ import { NextRequest } from "next/server";
 import { db } from "../src/lib/db";
 import { createSession, getSessionUser } from "../src/lib/auth";
 import { ensureLocalPlannerTables, getPlannerConfig, savePlannerConfig } from "../src/lib/local-planner-storage";
-import { buildTripLoads, isUniqueViolation, parseBookTripInput, parseVehiclePatch } from "../src/lib/local-trips";
+import {
+  buildTripLoads,
+  isUniqueViolation,
+  parseBookTripInput,
+  parseVehiclePatch,
+  unneededSplitError,
+  type TripOrderInfo,
+} from "../src/lib/local-trips";
+import { validateAssignment } from "../src/modules/local-planner";
 import { getPickupPlansMap } from "../src/lib/pickup-plan";
 import { getPendingApprovalsMap } from "../src/lib/change-approvals";
 import { getStopPlan } from "../src/lib/local-planner-service";
@@ -48,39 +56,116 @@ describe("local planner trips: pure input checks", () => {
     bad({ ...good, vehicles: [{ truckId: "t1", vehicleNo: 5, loads: [{ orderId: "a", boxes: null }] }] });
   });
 
-  const orders = new Map([
-    ["a", { roPoNumber: "RO-A", cbm: 1, totalBoxes: 4 }],
-    ["b", { roPoNumber: "RO-B", cbm: 2, totalBoxes: 10 }],
-  ]);
+  it("parseBookTripInput: a split load needs boxGroups whose counts equal boxes", () => {
+    const veh = (load: unknown) => ({ ...good, vehicles: [{ truckId: "t1", loads: [load] }] });
+    assert.equal(parseBookTripInput(veh({ orderId: "a", boxes: 3 })).ok, false);
+    assert.equal(parseBookTripInput(veh({ orderId: "a", boxes: 3, boxGroups: [] })).ok, false);
+    assert.equal(parseBookTripInput(veh({ orderId: "a", boxes: 3, boxGroups: [{ cbmPerBox: 0.5, count: 2 }] })).ok, false);
+    assert.equal(parseBookTripInput(veh({ orderId: "a", boxes: 3, boxGroups: [{ cbmPerBox: 0, count: 3 }] })).ok, false);
+    assert.equal(parseBookTripInput(veh({ orderId: "a", boxes: 3, boxGroups: [{ cbmPerBox: 0.5, count: 1.5 }, { cbmPerBox: 0.1, count: 1.5 }] })).ok, false);
+    const r = parseBookTripInput(veh({ orderId: "a", boxes: 3, boxGroups: [{ cbmPerBox: 0.5, count: 2 }, { cbmPerBox: 0.1, count: 1 }] }));
+    assert.equal(r.ok, true);
+    if (r.ok) assert.deepEqual(r.input.vehicles[0].loads[0].boxGroups, [{ cbmPerBox: 0.5, count: 2 }, { cbmPerBox: 0.1, count: 1 }]);
+  });
 
-  it("buildTripLoads: whole orders once, split boxes summing to the total, CBM shared by boxes", () => {
-    const r = buildTripLoads(
+  // b is the reviewer's mixed order: 10 x 0.5 + 10 x 0.1 = 6 CBM.
+  const orders = new Map<string, TripOrderInfo>([
+    ["a", { roPoNumber: "RO-A", cbm: 1, groups: [{ cbmPerBox: 0.25, count: 4 }] }],
+    ["b", { roPoNumber: "RO-B", cbm: 6, groups: [{ cbmPerBox: 0.5, count: 10 }, { cbmPerBox: 0.1, count: 10 }] }],
+  ]);
+  const bigSplit = [
+    { truckId: "t1", loads: [{ orderId: "b", boxes: 16, boxGroups: [{ cbmPerBox: 0.1, count: 10 }, { cbmPerBox: 0.5, count: 6 }] }] },
+    { truckId: "t2", loads: [{ orderId: "a", boxes: null }, { orderId: "b", boxes: 4, boxGroups: [{ cbmPerBox: 0.5, count: 4 }] }] },
+  ];
+
+  it("buildTripLoads: a mixed-size split uses each box's real CBM and keeps the makeup", () => {
+    const r = buildTripLoads(bigSplit, orders);
+    assert.equal(r.ok, true);
+    if (!r.ok) return;
+    assert.ok(Math.abs(r.loads[0][0].cbm - 4.0) < 1e-9, `truck A carries ${r.loads[0][0].cbm}`);
+    assert.ok(Math.abs(r.loads[1][1].cbm - 2.0) < 1e-9);
+    assert.equal(r.loads[1][0].cbm, 1);
+    assert.equal(r.loads[1][0].boxGroups, null);
+    assert.deepEqual(r.loads[0][0].boxGroups, [{ cbmPerBox: 0.1, count: 10 }, { cbmPerBox: 0.5, count: 6 }]);
+    assert.deepEqual(r.splitOrderIds, ["b"]);
+    const ids = r.loads.flat().map((l) => l.loadId);
+    assert.equal(new Set(ids).size, ids.length);
+
+    // The planner's own plan (10 small + 6 large = 4.0 on a usable-4.0 truck) passes; pro-rata (4.8) would not.
+    const tol = { loadBufferPct: 0, overloadPct: 0 };
+    const truck = (id: string) => ({ truckId: id, name: id, capacityCbm: 4, ratePerTrip: 1 });
+    assert.equal(validateAssignment([{ truck: truck("t1"), loads: r.loads[0] }, { truck: truck("t2"), loads: r.loads[1] }], tol).ok, true);
+
+    // Ten large boxes declared as one truck's share are 5.0 CBM, not the pro-rata 3.0: overfull.
+    const cheat = buildTripLoads(
       [
-        { truckId: "t1", loads: [{ orderId: "a", boxes: null }, { orderId: "b", boxes: 4 }] },
-        { truckId: "t2", loads: [{ orderId: "b", boxes: 6 }] },
+        { truckId: "t1", loads: [{ orderId: "b", boxes: 10, boxGroups: [{ cbmPerBox: 0.5, count: 10 }] }] },
+        { truckId: "t2", loads: [{ orderId: "b", boxes: 10, boxGroups: [{ cbmPerBox: 0.1, count: 10 }] }] },
       ],
       orders
     );
-    assert.equal(r.ok, true);
-    if (r.ok) {
-      assert.deepEqual(r.loads[0].map((l) => [l.orderId, l.boxes, l.cbm]), [["a", null, 1], ["b", 4, 0.8]]);
-      assert.equal(r.loads[1][0].cbm, 1.2);
-      const ids = r.loads.flat().map((l) => l.loadId);
-      assert.equal(new Set(ids).size, ids.length);
-    }
+    assert.equal(cheat.ok, true);
+    if (cheat.ok) assert.equal(validateAssignment([{ truck: truck("t1"), loads: cheat.loads[0] }], tol).ok, false);
   });
 
-  it("buildTripLoads rejects a whole order twice, a wrong split sum, mixing, an order twice on one vehicle, an unknown order", () => {
+  it("buildTripLoads rejects a whole order twice, wrong box groups, mixing, an order twice on one vehicle, an unknown order", () => {
     const err = (vehicles: Parameters<typeof buildTripLoads>[0], text: string) => {
       const r = buildTripLoads(vehicles, orders);
       assert.equal(r.ok, false);
       if (!r.ok) assert.ok(r.error.includes(text), r.error);
     };
+    const part = (large: number, small: number) => ({
+      orderId: "b",
+      boxes: large + small,
+      boxGroups: [
+        ...(large ? [{ cbmPerBox: 0.5, count: large }] : []),
+        ...(small ? [{ cbmPerBox: 0.1, count: small }] : []),
+      ],
+    });
     err([{ truckId: "t1", loads: [{ orderId: "a", boxes: null }] }, { truckId: "t2", loads: [{ orderId: "a", boxes: null }] }], "RO-A");
-    err([{ truckId: "t1", loads: [{ orderId: "b", boxes: 4 }] }, { truckId: "t2", loads: [{ orderId: "b", boxes: 5 }] }], "RO-B");
-    err([{ truckId: "t1", loads: [{ orderId: "b", boxes: 4 }] }, { truckId: "t2", loads: [{ orderId: "b", boxes: null }] }], "RO-B");
-    err([{ truckId: "t1", loads: [{ orderId: "b", boxes: 4 }, { orderId: "b", boxes: 6 }] }], "RO-B");
+    // right total (20) but wrong sizes: 12 large + 8 small
+    err([{ truckId: "t1", loads: [part(6, 8)] }, { truckId: "t2", loads: [part(6, 0)] }], "RO-B");
+    // too few boxes overall
+    err([{ truckId: "t1", loads: [part(6, 10)] }, { truckId: "t2", loads: [part(3, 0)] }], "RO-B");
+    // a size the order does not have
+    err([{ truckId: "t1", loads: [part(10, 10)] }, { truckId: "t2", loads: [{ orderId: "b", boxes: 1, boxGroups: [{ cbmPerBox: 0.3, count: 1 }] }] }], "RO-B");
+    // boxes not matching its own groups
+    err([{ truckId: "t1", loads: [{ orderId: "b", boxes: 5, boxGroups: [{ cbmPerBox: 0.5, count: 4 }] }] }], "RO-B");
+    err([{ truckId: "t1", loads: [part(6, 10)] }, { truckId: "t2", loads: [{ orderId: "b", boxes: null }] }], "RO-B");
+    err([{ truckId: "t1", loads: [part(6, 10), part(4, 0)] }], "RO-B");
     err([{ truckId: "t1", loads: [{ orderId: "zzz", boxes: null }] }], "zzz");
+  });
+
+  it("buildTripLoads matches box sizes within a small epsilon and merges same-size groups", () => {
+    const o = new Map<string, TripOrderInfo>([
+      ["c", { roPoNumber: "RO-C", cbm: 0.6, groups: [{ cbmPerBox: 0.06, count: 5 }, { cbmPerBox: 0.06000000001, count: 5 }] }],
+    ]);
+    const r = buildTripLoads(
+      [
+        { truckId: "t1", loads: [{ orderId: "c", boxes: 7, boxGroups: [{ cbmPerBox: 0.0600000003, count: 7 }] }] },
+        { truckId: "t2", loads: [{ orderId: "c", boxes: 3, boxGroups: [{ cbmPerBox: 0.06, count: 3 }] }] },
+      ],
+      o
+    );
+    assert.equal(r.ok, true);
+  });
+
+  it("unneededSplitError: only an order too big for every truck may be split", () => {
+    const tol = { loadBufferPct: 15, overloadPct: 2 };
+    const trucks = [
+      { truckId: "s", name: "Small", capacityCbm: 0.2, ratePerTrip: 1 },
+      { truckId: "l", name: "Large", capacityCbm: 6, ratePerTrip: 2 },
+    ];
+    const o = new Map<string, TripOrderInfo>([
+      ["small", { roPoNumber: "RO-SMALL", cbm: 0.2, groups: [{ cbmPerBox: 0.1, count: 2 }] }],
+      ["big", { roPoNumber: "RO-BIG", cbm: 6, groups: [{ cbmPerBox: 0.5, count: 12 }] }],
+    ]);
+    assert.equal(unneededSplitError(["big"], o, trucks, tol), null); // 6.9 > 6.12
+    const e = unneededSplitError(["big", "small"], o, trucks, tol);
+    assert.ok(e && e.includes("RO-SMALL"), String(e));
+    // exactly at the limit still fits whole (same EPS as the engine)
+    const edge = new Map<string, TripOrderInfo>([["x", { roPoNumber: "RO-X", cbm: 6.12 / 1.15, groups: [] }]]);
+    assert.ok(unneededSplitError(["x"], edge, trucks, tol)?.includes("RO-X"));
   });
 
   it("parseVehiclePatch trims, empties to null, and rejects non-strings / over-long values", () => {
@@ -194,6 +279,15 @@ describe("local planner trips: book, reschedule, cancel (needs Postgres)", () =>
       ids[k] = o.id;
       orderIds.push(o.id);
     }
+    // H: mixed sizes, 10 x 0.5 + 10 x 0.1 = 6 CBM; with the 15% buffer (6.9) it fits no truck whole.
+    const h = await db.consignmentOrder.create({
+      data: {
+        channel, roPoNumber: ro("H"), status: "Packed", boxesPacked: true, clientId: presetId,
+        items: { create: [{ boxCount: 10, lengthCm: 100, widthCm: 100, heightCm: 50 }, { boxCount: 10, lengthCm: 50, widthCm: 40, heightCm: 50 }] },
+      } as any,
+    });
+    ids.H = h.id;
+    orderIds.push(h.id);
   });
 
   after(async () => {
@@ -352,5 +446,41 @@ describe("local planner trips: book, reschedule, cancel (needs Postgres)", () =>
       params: Promise.resolve({ id: trip1 }),
     });
     assert.equal(again.status, 409);
+  });
+
+  it("9. a mixed-size split order books with its box makeup stored per vehicle", async () => {
+    const res = await book({
+      stopKey,
+      pickupDate: tomorrow(),
+      vehicles: [
+        { truckId, loads: [{ orderId: ids.H, boxes: 16, boxGroups: [{ cbmPerBox: 0.5, count: 6 }, { cbmPerBox: 0.1, count: 10 }] }] },
+        { truckId, loads: [{ orderId: ids.H, boxes: 4, boxGroups: [{ cbmPerBox: 0.5, count: 4 }] }] },
+      ],
+    });
+    assert.equal(res.status, 201, await res.clone().text());
+    const { trip } = await res.json();
+    tripIds.push(trip.id);
+    assert.equal(trip.vehicles.length, 2);
+    const parts = trip.vehicles.map((v: any) => v.orders.find((o: any) => o.orderId === ids.H));
+    assert.deepEqual(parts.map((p: any) => p.boxes).sort((x: number, y: number) => x - y), [4, 16]);
+    const sixteen = parts.find((p: any) => p.boxes === 16);
+    assert.deepEqual(sixteen.boxGroups, [{ cbmPerBox: 0.5, count: 6 }, { cbmPerBox: 0.1, count: 10 }]);
+    assert.equal(await courierOf("H"), "Local");
+    assert.ok((await getPickupPlansMap([ids.H])).has(ids.H));
+  });
+
+  it("10. splitting an order that fits whole on a truck -> 409 naming its RO", async () => {
+    const before = (await tripRows()).length;
+    const res = await book({
+      stopKey,
+      pickupDate: tomorrow(),
+      vehicles: [
+        { truckId, loads: [{ orderId: ids.E, boxes: 1, boxGroups: [{ cbmPerBox: 0.06, count: 1 }] }] },
+        { truckId, loads: [{ orderId: ids.E, boxes: 1, boxGroups: [{ cbmPerBox: 0.06, count: 1 }] }] },
+      ],
+    });
+    assert.equal(res.status, 409);
+    assert.ok((await res.json()).error.includes(ro("E")));
+    assert.equal((await tripRows()).length, before);
   });
 });

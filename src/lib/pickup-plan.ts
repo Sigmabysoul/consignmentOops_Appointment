@@ -130,9 +130,61 @@ export interface SetPickupPlanResult {
   changed: boolean;
 }
 
+export interface ApplyPickupPlanResult {
+  changed: boolean;
+  /** The planned date before this call (null when there was none). */
+  previous: Date | null;
+}
+
 /**
- * Sets, moves or clears the planned pickup date. Moving an existing date counts as a reschedule
- * (the truck didn't come); every change is written to the history table.
+ * Sets, moves or clears the planned pickup date inside the caller's transaction `tx`. The tables
+ * must already exist (call `ensurePickupPlanTables()` before opening the transaction). Moving an
+ * existing date counts as a reschedule; every change is written to the history table.
+ */
+export async function applyPlannedPickupDate(
+  tx: any,
+  orderId: string,
+  date: Date | null,
+  opts: { reason?: string | null; changedBy?: string | null } = {}
+): Promise<ApplyPickupPlanResult> {
+  const reason = opts.reason?.trim() ? opts.reason.trim().slice(0, 500) : null;
+  const changedBy = opts.changedBy ?? null;
+
+  const rows: any[] = await tx.$queryRawUnsafe(
+    `SELECT "plannedPickupDate", "rescheduleCount" FROM "LogisticsPickupPlan" WHERE "orderId" = $1 FOR UPDATE`,
+    orderId
+  );
+  const existing = rows[0] as { plannedPickupDate: Date; rescheduleCount: number } | undefined;
+  const prev = existing ? new Date(existing.plannedPickupDate) : null;
+  if ((prev?.getTime() ?? null) === (date?.getTime() ?? null)) return { changed: false, previous: prev };
+
+  if (!date) {
+    await tx.$executeRawUnsafe(`DELETE FROM "LogisticsPickupPlan" WHERE "orderId" = $1`, orderId);
+  } else if (!existing) {
+    await tx.$executeRawUnsafe(
+      `INSERT INTO "LogisticsPickupPlan" ("orderId", "plannedPickupDate", "rescheduleCount", "updatedBy", "updatedAt")
+       VALUES ($1, $2, 0, $3, NOW())`,
+      orderId, date, changedBy
+    );
+  } else {
+    await tx.$executeRawUnsafe(
+      `UPDATE "LogisticsPickupPlan"
+          SET "plannedPickupDate" = $2, "rescheduleCount" = "rescheduleCount" + 1, "updatedBy" = $3, "updatedAt" = NOW()
+        WHERE "orderId" = $1`,
+      orderId, date, changedBy
+    );
+  }
+  await tx.$executeRawUnsafe(
+    `INSERT INTO "LogisticsPickupPlanHistory" ("id", "orderId", "fromDate", "toDate", "reason", "changedBy", "changedAt")
+     VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
+    randomUUID(), orderId, prev, date, reason, changedBy
+  );
+  return { changed: true, previous: prev };
+}
+
+/**
+ * Sets, moves or clears the planned pickup date in its own transaction. Moving an existing date
+ * counts as a reschedule (the truck didn't come); every change is written to the history table.
  */
 export async function setPlannedPickupDate(
   orderId: string,
@@ -141,42 +193,9 @@ export async function setPlannedPickupDate(
   client: any = db
 ): Promise<SetPickupPlanResult> {
   await ensurePickupPlanTables(client);
-  const reason = opts.reason?.trim() ? opts.reason.trim().slice(0, 500) : null;
-  const changedBy = opts.changedBy ?? null;
-
-  const changed: boolean = await client.$transaction(async (tx: any) => {
-    const rows: any[] = await tx.$queryRawUnsafe(
-      `SELECT "plannedPickupDate", "rescheduleCount" FROM "LogisticsPickupPlan" WHERE "orderId" = $1 FOR UPDATE`,
-      orderId
-    );
-    const existing = rows[0] as { plannedPickupDate: Date; rescheduleCount: number } | undefined;
-    const prev = existing ? new Date(existing.plannedPickupDate) : null;
-    if ((prev?.getTime() ?? null) === (date?.getTime() ?? null)) return false;
-
-    if (!date) {
-      await tx.$executeRawUnsafe(`DELETE FROM "LogisticsPickupPlan" WHERE "orderId" = $1`, orderId);
-    } else if (!existing) {
-      await tx.$executeRawUnsafe(
-        `INSERT INTO "LogisticsPickupPlan" ("orderId", "plannedPickupDate", "rescheduleCount", "updatedBy", "updatedAt")
-         VALUES ($1, $2, 0, $3, NOW())`,
-        orderId, date, changedBy
-      );
-    } else {
-      await tx.$executeRawUnsafe(
-        `UPDATE "LogisticsPickupPlan"
-            SET "plannedPickupDate" = $2, "rescheduleCount" = "rescheduleCount" + 1, "updatedBy" = $3, "updatedAt" = NOW()
-          WHERE "orderId" = $1`,
-        orderId, date, changedBy
-      );
-    }
-    await tx.$executeRawUnsafe(
-      `INSERT INTO "LogisticsPickupPlanHistory" ("id", "orderId", "fromDate", "toDate", "reason", "changedBy", "changedAt")
-       VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
-      randomUUID(), orderId, prev, date, reason, changedBy
-    );
-    return true;
-  });
-
+  const changed: boolean = await client.$transaction(
+    async (tx: any) => (await applyPlannedPickupDate(tx, orderId, date, opts)).changed
+  );
   const plan = (await getPickupPlansMap([orderId], client)).get(orderId) ?? null;
   return { plan, changed };
 }
