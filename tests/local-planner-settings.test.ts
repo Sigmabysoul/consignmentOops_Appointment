@@ -48,6 +48,7 @@ describe("local planner settings: API (needs Postgres)", () => {
   let token = "";
   let plainToken = "";
   let plainUserId = "";
+  let editorUserId = "";
   let presetId = "";
   const createdTruckIds: string[] = [];
   let hadSettings = false;
@@ -60,10 +61,6 @@ describe("local planner settings: API (needs Postgres)", () => {
   const get = async () => (await settingsGet(new NextRequest(url, { headers: auth() }))).json();
 
   before(async () => {
-    const admin = await db.user.findFirst({ where: { globalPermissions: { has: "users.manage" }, isActive: true } });
-    assert(admin, "an active admin user must exist in the shared DB");
-    token = await createSession(admin.id);
-
     await ensureLocalPlannerTables();
     const rows: any[] = await db.$queryRawUnsafe(`SELECT * FROM "LocalPlannerSettings" WHERE "id" = 'default'`);
     hadSettings = rows.length > 0;
@@ -71,13 +68,24 @@ describe("local planner settings: API (needs Postgres)", () => {
 
     const platform = await db.platform.findFirst();
     assert(platform, "a platform must exist");
+    const editor = await db.user.create({
+      data: {
+        username: `test-lp-editor-${stamp}`,
+        name: "LP editor",
+        passwordHash: "x",
+        globalPermissions: ["settings.couriers"],
+        permissions: { create: [{ channel: platform.code, actions: ["order.view", "logistics.desk"] }] },
+      },
+    });
+    editorUserId = editor.id;
+    token = await createSession(editor.id);
     const user = await db.user.create({
       data: {
         username: `test-lp-plain-${stamp}`,
         name: "LP plain",
         passwordHash: "x",
         globalPermissions: [],
-        permissions: { create: [{ channel: platform.code, actions: ["logistics.desk"] }] },
+        permissions: { create: [{ channel: platform.code, actions: ["order.view", "logistics.desk"] }] },
       },
     });
     plainUserId = user.id;
@@ -108,10 +116,11 @@ describe("local planner settings: API (needs Postgres)", () => {
     }
     if (presetId) await db.clientPreset.deleteMany({ where: { id: presetId } });
     if (plainUserId) await db.user.deleteMany({ where: { id: plainUserId } });
+    if (editorUserId) await db.user.deleteMany({ where: { id: editorUserId } });
   });
 
   it("1. GET returns the default tolerances 15 / 2 when nothing is saved", async () => {
-    if (hadSettings) return; // a real saved row is left alone; the defaults are covered when the table is empty
+    await db.$executeRawUnsafe(`DELETE FROM "LocalPlannerSettings" WHERE "id" = 'default'`); // restored in after
     const { config, canEdit } = await get();
     assert.equal(config.settings.loadBufferPct, 15);
     assert.equal(config.settings.overloadPct, 2);
