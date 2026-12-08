@@ -31,7 +31,7 @@ import {
   isGrnIssueOrder,
 } from "@/lib/order-filters";
 import { getIstQuickDateWindows, istDayRangeFromInput } from "@/lib/date-utils";
-import { ORDER_ITEMS_ORDER_BY } from "@/lib/order-item-order";
+import { ORDER_LIST_INCLUDE } from "@/lib/order-include";
 import { getAllPlannedOrderIds, getOrderIdsWithPlanInRange, getPickupPlansMap } from "@/lib/pickup-plan";
 import { getPendingApprovalsMap } from "@/lib/change-approvals";
 
@@ -296,48 +296,6 @@ export async function GET(req: NextRequest) {
     ];
     const orderField = validSortFields.includes(sortBy) ? sortBy : "createdAt";
 
-    const orderInclude = {
-      client: {
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          city: true,
-          address: true,
-        },
-      },
-      items: {
-        orderBy: ORDER_ITEMS_ORDER_BY,
-        select: {
-          id: true,
-          itemName: true,
-          totalQty: true,
-          boxCount: true,
-          lengthCm: true,
-          widthCm: true,
-          heightCm: true,
-          weightKg: true,
-          remainderQty: true,
-          remainderLengthCm: true,
-          remainderWidthCm: true,
-          remainderHeightCm: true,
-          remainderWeightKg: true,
-          boxDimensions: true,
-        },
-      },
-      auditLogs: {
-        orderBy: { timestamp: "desc" as const },
-        take: 1,
-        select: { userName: true, timestamp: true },
-      },
-      documents: { select: { docType: true } },
-      statusHistory: {
-        orderBy: { timestamp: "desc" as const },
-        take: 1,
-        select: { userName: true, timestamp: true },
-      },
-    };
-
     let total: number;
     let orders: Awaited<ReturnType<typeof fetchPage>>;
     let kanban: { counts: Record<string, number>; columnLimit: number } | null = null;
@@ -347,7 +305,7 @@ export async function GET(req: NextRequest) {
         orderBy: { [orderField]: sortDir },
         skip,
         take,
-        include: orderInclude,
+        include: ORDER_LIST_INCLUDE,
       });
     }
 

@@ -160,6 +160,8 @@ export interface DashboardStats {
   bookingCount?: number;
   /** Ready to Pickup split by planned pickup date (sidebar / dashboard / status rail). */
   bookingUnplannedCount?: number;
+  /** Ready-to-pickup orders at local stops with no planned pickup date (Local planner badge). */
+  localPlannerCount?: number;
   bookingMissedCount?: number;
   bookingTodayCount?: number;
   bookingTomorrowCount?: number;

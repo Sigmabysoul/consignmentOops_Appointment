@@ -55,28 +55,42 @@ export function buildStops(presets: WarehousePresetLite[], localPresetIds: strin
   return stops.sort((a, b) => byText(a.label, b.label) || byText(a.stopKey, b.stopKey));
 }
 
-/** Finds the stop an order belongs to, or null when it is not local or ambiguous. */
-export function stopKeyForOrder(
-  order: { clientId?: string | null; warehouseName?: string | null },
-  stops: Stop[],
-  presets: WarehousePresetLite[],
-): string | null {
-  const clientId = order.clientId?.trim();
-  if (clientId && presets.some((p) => p.id === clientId)) {
-    return stops.find((s) => s.presetIds.includes(clientId))?.stopKey ?? null;
-  }
-  const wanted = normalizeAddress(order.warehouseName);
-  if (!wanted) return null;
+type StopOrderRef = { clientId?: string | null; warehouseName?: string | null };
+
+/**
+ * Builds the order -> stop lookup once (maps by preset id, by stop and by normalized name/code), so
+ * resolving thousands of orders does not rescan the presets for each one.
+ */
+export function createStopResolver(stops: Stop[], presets: WarehousePresetLite[]): (order: StopOrderRef) => string | null {
+  const presetIds = new Set(presets.map((p) => p.id));
+  const stopByPresetId = new Map<string, string>();
   const byId = new Map(presets.map((p) => [p.id, p]));
-  const matches = new Set<string>();
+  const stopsByName = new Map<string, Set<string>>();
   for (const stop of stops) {
     for (const id of stop.presetIds) {
+      if (!stopByPresetId.has(id)) stopByPresetId.set(id, stop.stopKey);
       const preset = byId.get(id);
       if (!preset) continue;
-      if (normalizeAddress(preset.name) === wanted || normalizeAddress(preset.code) === wanted) {
-        matches.add(stop.stopKey);
+      for (const text of [preset.name, preset.code]) {
+        const key = normalizeAddress(text);
+        if (!key) continue;
+        const set = stopsByName.get(key);
+        if (set) set.add(stop.stopKey);
+        else stopsByName.set(key, new Set([stop.stopKey]));
       }
     }
   }
-  return matches.size === 1 ? [...matches][0] : null;
+  return (order) => {
+    const clientId = order.clientId?.trim();
+    if (clientId && presetIds.has(clientId)) return stopByPresetId.get(clientId) ?? null;
+    const wanted = normalizeAddress(order.warehouseName);
+    if (!wanted) return null;
+    const matches = stopsByName.get(wanted);
+    return matches && matches.size === 1 ? [...matches][0] : null;
+  };
+}
+
+/** Finds the stop an order belongs to, or null when it is not local or ambiguous. */
+export function stopKeyForOrder(order: StopOrderRef, stops: Stop[], presets: WarehousePresetLite[]): string | null {
+  return createStopResolver(stops, presets)(order);
 }

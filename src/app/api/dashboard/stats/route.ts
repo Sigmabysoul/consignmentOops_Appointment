@@ -16,6 +16,7 @@ import {
 } from "@/lib/order-filters";
 import { getIstQuickDateWindows } from "@/lib/date-utils";
 import { getPlannedDatesMap } from "@/lib/pickup-plan";
+import { countLocalPlannerOrders } from "@/lib/local-planner-service";
 
 export const dynamic = "force-dynamic";
 
@@ -151,6 +152,8 @@ export async function GET(req: NextRequest) {
       else pickupSplit.later++;
     }
 
+    const localPlannerCount = await countLocalPlannerOrders(user);
+
     const sumGroups = (groups: unknown) =>
       (groups as Array<{ _count: { id: number } }>).reduce((n, g) => n + g._count.id, 0);
     const totalOrders = sumGroups(channelGroups);
@@ -231,6 +234,7 @@ export async function GET(req: NextRequest) {
         bookingTodayCount: pickupSplit.today,
         bookingTomorrowCount: pickupSplit.tomorrow,
         bookingLaterCount: pickupSplit.later,
+        localPlannerCount,
         bookingChannelCounts,
         appointmentChannelCounts,
         activeTotalCount,

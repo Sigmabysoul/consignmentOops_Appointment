@@ -1,5 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { orderToPlannerInput } from "../src/lib/local-planner-orders";
+import { summarizeCartons } from "../src/lib/dimension-helper";
 import {
   DEFAULT_TOLERANCES,
   buildLoads,
@@ -298,5 +300,33 @@ describe("stops", () => {
     const dup = [p("a", "Same", "X", "A1"), p("b", "Same", "Y", "B2")];
     assert.equal(stopKeyForOrder({ warehouseName: "same" }, buildStops(dup, ["a", "b"]), dup), null);
     assert.equal(stopKeyForOrder({}, stops, presets), null);
+  });
+});
+
+describe("local planner: order to planner input (pure)", () => {
+  const sized = (id: string, items: any[]) => ({ id, roPoNumber: `RO-${id}`, items });
+  test("a fully sized order maps cbm and boxes", () => {
+    const order = sized("o1", [
+      { boxCount: 2, lengthCm: 50, widthCm: 40, heightCm: 30 },
+      { boxCount: 1, lengthCm: 100, widthCm: 50, heightCm: 20 },
+    ]);
+    const input = orderToPlannerInput(order)!;
+    assert.ok(input);
+    assert.equal(input.orderId, "o1");
+    assert.equal(input.roPoNumber, "RO-o1");
+    assert.equal(input.cbm, summarizeCartons(order).totalCbm);
+    assert.equal(input.cbm, 0.22);
+    assert.equal(input.boxes.reduce((n, b) => n + b.count, 0), 3);
+    assert.ok(Math.abs(input.boxes.reduce((n, b) => n + b.cbmPerBox * b.count, 0) - 0.22) < 1e-9);
+  });
+  test("a group missing a height gives null", () => {
+    const order = sized("o2", [
+      { boxCount: 2, lengthCm: 50, widthCm: 40, heightCm: 30 },
+      { boxCount: 1, lengthCm: 100, widthCm: 50, heightCm: null },
+    ]);
+    assert.equal(orderToPlannerInput(order), null);
+  });
+  test("an order with no cartons gives null", () => {
+    assert.equal(orderToPlannerInput(sized("o3", [])), null);
   });
 });

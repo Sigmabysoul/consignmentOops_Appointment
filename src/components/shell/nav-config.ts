@@ -10,6 +10,7 @@ export type CountKey =
   | "upcomingCount"
   | "bookingCount"
   | "bookingUnplannedCount"
+  | "localPlannerCount"
   | "bookingMissedCount"
   | "bookingTodayCount"
   | "appointmentCount"
