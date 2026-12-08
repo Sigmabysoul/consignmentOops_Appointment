@@ -5,7 +5,9 @@ import {
   buildLoads,
   checkFit,
   loadWithBuffer,
+  planStop,
   usableCapacity,
+  validateAssignment,
   type PlannerOrderInput,
   type TruckOption,
 } from "../src/modules/local-planner";
@@ -94,5 +96,146 @@ describe("buildLoads", () => {
     assert.equal(r.loads.length, 1);
     assert.equal(r.loads[0].boxes, null);
     assert.deepEqual(r.splitOrderIds, []);
+  });
+});
+
+describe("planStop", () => {
+  const ace = (rate = 2200): TruckOption => ({ truckId: "ace", name: "Ace", capacityCbm: 6, ratePerTrip: rate });
+  const ft14: TruckOption = { truckId: "14ft", name: "14ft", capacityCbm: 16, ratePerTrip: 4500 };
+  const big: TruckOption = { truckId: "big", name: "Big", capacityCbm: 20, ratePerTrip: 4000 };
+
+  test("one 14ft beats a mix when everything fits it", () => {
+    const r = planStop([order("a", 5), order("b", 6), order("c", 2)], [ace(), ft14], DEFAULT_TOLERANCES);
+    assert.ok(r.best);
+    assert.equal(r.best.totalCost, 4500);
+    assert.equal(r.best.method, "exact");
+    assert.equal(r.best.vehicles.length, 1);
+    assert.equal(r.best.vehicles[0].truckId, "14ft");
+    assert.deepEqual(r.best.vehicles[0].loads.map((l) => l.cbm), [6, 5, 2]);
+    assert.equal(r.reason, null);
+  });
+
+  test("exact search beats greedy", () => {
+    const trucksAB = [ace(1500), big];
+    const exact = planStop([order("a", 4)], trucksAB, DEFAULT_TOLERANCES);
+    assert.equal(exact.best?.totalCost, 1500);
+    assert.equal(exact.best?.method, "exact");
+    const greedy = planStop([order("a", 4)], trucksAB, DEFAULT_TOLERANCES, { exactLoadLimit: 0 });
+    assert.equal(greedy.best?.method, "greedy");
+    assert.equal(greedy.best?.totalCost, 4000);
+  });
+
+  test("two orders of one stop share a vehicle when they fit together", () => {
+    const r = planStop([order("a", 2), order("b", 3)], [ace(), ft14], DEFAULT_TOLERANCES);
+    assert.ok(r.best);
+    assert.equal(r.best.vehicles.length, 1);
+    const ids = r.best.vehicles[0].loads.map((l) => l.orderId).sort();
+    assert.deepEqual(ids, ["a", "b"]);
+  });
+
+  test("oversize order is split by boxes across vehicles", () => {
+    const t = performance.now();
+    const r = planStop(
+      [order("x", 30, [{ cbmPerBox: 1, count: 30 }])],
+      [{ truckId: "t16", name: "16cbm", capacityCbm: 16, ratePerTrip: 4000 }],
+      DEFAULT_TOLERANCES,
+    );
+    assert.ok(performance.now() - t < 1000);
+    assert.ok(r.best);
+    const loads = r.best.vehicles.flatMap((v) => v.loads);
+    assert.equal(loads.reduce((s, l) => s + (l.boxes ?? 0), 0), 30);
+    assert.equal(new Set(loads.map((l) => l.loadId)).size, 30);
+    assert.equal(loads.length, 30);
+    assert.ok(loads.every((l) => l.orderId === "x"));
+    assert.deepEqual(r.splitOrderIds, ["x"]);
+    assert.equal(r.best.vehicles.length, 3);
+    assert.ok(r.best.vehicles.every((v) => checkFit(v.loads.map((l) => l.cbm), 16, DEFAULT_TOLERANCES).fits));
+  });
+
+  test("no trucks gives no plan and a reason", () => {
+    const r = planStop([order("a", 3)], [], DEFAULT_TOLERANCES);
+    assert.equal(r.best, null);
+    assert.match(r.reason ?? "", /no truck/i);
+  });
+
+  test("unplaceable orders pass through, the rest are planned", () => {
+    const r = planStop(
+      [order("a", 3), order("huge", 40, [{ cbmPerBox: 40, count: 1 }])],
+      [ace(), ft14],
+      DEFAULT_TOLERANCES,
+    );
+    assert.equal(r.best?.totalCost, 2200);
+    assert.deepEqual(r.unplaceable.map((u) => u.orderId), ["huge"]);
+    const only = planStop([order("huge", 40, [{ cbmPerBox: 40, count: 1 }])], [ace()], DEFAULT_TOLERANCES);
+    assert.equal(only.best, null);
+    assert.ok(only.reason);
+  });
+
+  test("25 small orders use the quick greedy plan, fast", () => {
+    const orders = Array.from({ length: 25 }, (_, i) => order(`o${i}`, 0.5 + (i % 5) * 0.3));
+    const t = performance.now();
+    const r = planStop(orders, [ace(), ft14, big], DEFAULT_TOLERANCES);
+    assert.ok(performance.now() - t < 1000);
+    assert.equal(r.best?.method, "greedy");
+    const placed = r.best!.vehicles.flatMap((v) => v.loads.map((l) => l.orderId));
+    assert.equal(placed.length, 25);
+    assert.equal(new Set(placed).size, 25);
+  });
+
+  test("20 mixed orders stay exact and fast", () => {
+    const orders = Array.from({ length: 20 }, (_, i) => order(`o${i}`, 0.7 + ((i * 7) % 11) * 0.45));
+    const t = performance.now();
+    const r = planStop(orders, [ace(), ft14, big, { truckId: "t10", name: "10ft", capacityCbm: 10, ratePerTrip: 3000 }], DEFAULT_TOLERANCES);
+    assert.ok(performance.now() - t < 1000, `took ${performance.now() - t}ms`);
+    assert.equal(r.best?.method, "exact");
+    assert.equal(r.best!.vehicles.flatMap((v) => v.loads).length, 20);
+  });
+
+  test("alternatives are distinct mixes, never cheaper than best", () => {
+    const r = planStop([order("a", 5), order("b", 6), order("c", 2)], [ace(), ft14, big], DEFAULT_TOLERANCES);
+    assert.ok(r.best);
+    assert.ok(r.alternatives.length <= 2);
+    assert.ok(r.alternatives.length > 0);
+    const key = (p: { vehicles: Array<{ truckId: string }> }) => p.vehicles.map((v) => v.truckId).sort().join(",");
+    const keys = [r.best, ...r.alternatives].map(key);
+    assert.equal(new Set(keys).size, keys.length);
+    let prev = r.best.totalCost;
+    for (const a of r.alternatives) {
+      assert.ok(a.totalCost >= prev);
+      prev = a.totalCost;
+      assert.ok(a.vehicles.every((v) => v.loads.length > 0));
+    }
+  });
+
+  test("equal cost prefers fewer vehicles", () => {
+    const r = planStop(
+      [order("a", 4), order("b", 4)],
+      [ace(2000), { truckId: "m", name: "Mid", capacityCbm: 12, ratePerTrip: 4000 }],
+      DEFAULT_TOLERANCES,
+    );
+    assert.equal(r.best?.totalCost, 4000);
+    assert.equal(r.best?.vehicles.length, 1);
+  });
+
+  test("validateAssignment flags an overfull vehicle", () => {
+    const loads = [
+      { loadId: "a", orderId: "a", cbm: 10, boxes: null },
+      { loadId: "b", orderId: "b", cbm: 5, boxes: null },
+    ];
+    const r = validateAssignment([{ truck: ft14, loads }], DEFAULT_TOLERANCES);
+    assert.equal(r.ok, false);
+    assert.match(r.problems[0], /14ft/);
+    assert.equal(r.problems[0], "14ft is over capacity: 17.25 of 16.32 CBM");
+    assert.equal(r.vehicles[0].loadedCbm, 17.25);
+  });
+
+  test("validateAssignment flags a load in two vehicles and passes a good plan", () => {
+    const a = { loadId: "a", orderId: "a", cbm: 1, boxes: null };
+    const dup = validateAssignment([{ truck: ft14, loads: [a] }, { truck: ace(), loads: [a] }], DEFAULT_TOLERANCES);
+    assert.equal(dup.ok, false);
+    assert.match(dup.problems.join(" "), /\ba\b.*more than one vehicle/);
+    const ok = validateAssignment([{ truck: ft14, loads: [a] }], DEFAULT_TOLERANCES);
+    assert.equal(ok.ok, true);
+    assert.deepEqual(ok.problems, []);
   });
 });
