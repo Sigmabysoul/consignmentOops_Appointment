@@ -14,6 +14,8 @@ import {
   stopKeyForOrder,
   type WarehousePresetLite,
   validateAssignment,
+  toBookingLoads,
+  type Load,
   type PlannerOrderInput,
   type TruckOption,
 } from "../src/modules/local-planner";
@@ -328,5 +330,64 @@ describe("local planner: order to planner input (pure)", () => {
   });
   test("an order with no cartons gives null", () => {
     assert.equal(orderToPlannerInput(sized("o3", [])), null);
+  });
+});
+
+describe("toBookingLoads", () => {
+  test("whole loads become { orderId, boxes: null } with no boxGroups", () => {
+    const loads: Load[] = [
+      { loadId: "a", orderId: "a", cbm: 2, boxes: null },
+      { loadId: "b", orderId: "b", cbm: 3, boxes: null },
+    ];
+    assert.deepEqual(toBookingLoads(loads), [
+      { orderId: "a", boxes: null },
+      { orderId: "b", boxes: null },
+    ]);
+  });
+  test("box loads of one order merge into one entry grouped by exact CBM, never rounded", () => {
+    const small = (0.5 * 0.4 * 0.3); // 0.06000000000000001 style float
+    const odd = 0.123456789;
+    const loads: Load[] = [
+      { loadId: "x#1", orderId: "x", cbm: small, boxes: 1 },
+      { loadId: "w", orderId: "w", cbm: 1, boxes: null },
+      { loadId: "x#2", orderId: "x", cbm: odd, boxes: 1 },
+      { loadId: "x#3", orderId: "x", cbm: small, boxes: 1 },
+    ];
+    const out = toBookingLoads(loads);
+    assert.equal(out.length, 2);
+    assert.deepEqual(out[0], {
+      orderId: "x",
+      boxes: 3,
+      boxGroups: [
+        { cbmPerBox: small, count: 2 },
+        { cbmPerBox: odd, count: 1 },
+      ],
+    });
+    assert.deepEqual(out[1], { orderId: "w", boxes: null });
+    assert.equal(out[0].boxGroups![0].cbmPerBox, small);
+  });
+  test("two split orders on one vehicle stay separate entries", () => {
+    const loads: Load[] = [
+      { loadId: "p#1", orderId: "p", cbm: 1, boxes: 1 },
+      { loadId: "q#1", orderId: "q", cbm: 2, boxes: 1 },
+      { loadId: "p#2", orderId: "p", cbm: 1, boxes: 1 },
+    ];
+    assert.deepEqual(toBookingLoads(loads), [
+      { orderId: "p", boxes: 2, boxGroups: [{ cbmPerBox: 1, count: 2 }] },
+      { orderId: "q", boxes: 1, boxGroups: [{ cbmPerBox: 2, count: 1 }] },
+    ]);
+  });
+  test("a plan's split vehicle loads book as the server expects", () => {
+    const result = planStop([order("big", 30, [{ cbmPerBox: 2.5, count: 12 }])], trucks, DEFAULT_TOLERANCES);
+    assert.ok(result.best);
+    const total = result.best!.vehicles
+      .flatMap((v) => toBookingLoads(v.loads))
+      .reduce((n, l) => n + (l.boxes ?? 0), 0);
+    assert.equal(total, 12);
+    for (const v of result.best!.vehicles) {
+      for (const l of toBookingLoads(v.loads)) {
+        assert.equal(l.boxes, l.boxGroups!.reduce((n, g) => n + g.count, 0));
+      }
+    }
   });
 });
