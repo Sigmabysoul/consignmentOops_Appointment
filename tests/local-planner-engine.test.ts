@@ -7,6 +7,10 @@ import {
   loadWithBuffer,
   planStop,
   usableCapacity,
+  buildStops,
+  normalizeAddress,
+  stopKeyForOrder,
+  type WarehousePresetLite,
   validateAssignment,
   type PlannerOrderInput,
   type TruckOption,
@@ -237,5 +241,62 @@ describe("planStop", () => {
     const ok = validateAssignment([{ truck: ft14, loads: [a] }], DEFAULT_TOLERANCES);
     assert.equal(ok.ok, true);
     assert.deepEqual(ok.problems, []);
+  });
+});
+
+describe("stops", () => {
+  const p = (
+    id: string,
+    name: string,
+    channel: string,
+    address: string | null,
+    code = id.toUpperCase(),
+  ): WarehousePresetLite => ({ id, code, name, channel, city: null, address });
+  const presets: WarehousePresetLite[] = [
+    p("sw", "Swiggy Bhiwandi", "Swiggy", "Plot 12, Bhiwandi DC"),
+    p("bl", "Blinkit Bhiwandi", "Blinkit", "plot 12 bhiwandi dc "),
+    p("zp", "Zepto Pune", "Zepto", "Somewhere Else"),
+    p("nb", "No Address", "Amazon", "  "),
+  ];
+
+  test("normalizeAddress lower-cases and collapses punctuation", () => {
+    assert.equal(normalizeAddress("Plot 12, Bhiwandi DC"), "plot 12 bhiwandi dc");
+    assert.equal(normalizeAddress(null), "");
+    assert.equal(normalizeAddress(undefined), "");
+  });
+
+  test("same address merges channels into one stop; non-local ignored", () => {
+    const stops = buildStops(presets, ["sw", "bl", "nb", "missing"]);
+    assert.equal(stops.length, 2);
+    const s = stops.find((x) => x.stopKey === "addr:plot 12 bhiwandi dc")!;
+    assert.deepEqual(s.presetIds, ["bl", "sw"]);
+    assert.deepEqual(s.channels, ["Blinkit", "Swiggy"]);
+    assert.equal(s.label, "Blinkit Bhiwandi");
+    assert.equal(s.address, "plot 12 bhiwandi dc ");
+    assert.ok(!stops.some((x) => x.presetIds.includes("zp")));
+  });
+
+  test("blank address gets its own preset: stop, sorted by label", () => {
+    const stops = buildStops(presets, ["sw", "bl", "nb"]);
+    const nb = stops.find((x) => x.stopKey === "preset:nb")!;
+    assert.equal(nb.address, null);
+    assert.deepEqual(stops.map((x) => x.label), ["Blinkit Bhiwandi", "No Address"]);
+  });
+
+  test("stopKeyForOrder by clientId, then warehouseName, else null", () => {
+    const stops = buildStops(presets, ["sw", "bl", "nb"]);
+    assert.equal(stopKeyForOrder({ clientId: "sw" }, stops, presets), "addr:plot 12 bhiwandi dc");
+    assert.equal(stopKeyForOrder({ warehouseName: "BLINKIT bhiwandi" }, stops, presets), "addr:plot 12 bhiwandi dc");
+    assert.equal(stopKeyForOrder({ warehouseName: "sw" }, stops, presets), "addr:plot 12 bhiwandi dc");
+    assert.equal(stopKeyForOrder({ warehouseName: "Nowhere" }, stops, presets), null);
+    assert.equal(stopKeyForOrder({ clientId: "unknown", warehouseName: "No Address" }, stops, presets), "preset:nb");
+  });
+
+  test("non-local clientId does not fall back; ambiguous name is null", () => {
+    const stops = buildStops(presets, ["sw", "bl"]);
+    assert.equal(stopKeyForOrder({ clientId: "zp", warehouseName: "Swiggy Bhiwandi" }, stops, presets), null);
+    const dup = [p("a", "Same", "X", "A1"), p("b", "Same", "Y", "B2")];
+    assert.equal(stopKeyForOrder({ warehouseName: "same" }, buildStops(dup, ["a", "b"]), dup), null);
+    assert.equal(stopKeyForOrder({}, stops, presets), null);
   });
 });
