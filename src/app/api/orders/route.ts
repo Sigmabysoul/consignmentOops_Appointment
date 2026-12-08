@@ -34,6 +34,7 @@ import { getIstQuickDateWindows, istDayRangeFromInput } from "@/lib/date-utils";
 import { ORDER_LIST_INCLUDE } from "@/lib/order-include";
 import { getAllPlannedOrderIds, getOrderIdsWithPlanInRange, getPickupPlansMap } from "@/lib/pickup-plan";
 import { getPendingApprovalsMap } from "@/lib/change-approvals";
+import { getActiveTripsMap } from "@/lib/local-trips";
 
 /** Kanban loads each column separately (no 100-row page cap); each column shows at most this many cards. */
 const KANBAN_COLUMN_LIMIT = 200;
@@ -346,9 +347,16 @@ export async function GET(req: NextRequest) {
     const orderIds = orders.map((o) => o.id);
     const dispatchedIds = orders.filter((o) => hasInTransitMarker(o)).map((o) => o.id);
     const planIds = tab === "appointment" ? [] : orders.filter((o) => !hasInTransitMarker(o)).map((o) => o.id);
-    const [notesMap, plansMap, dispatchHistory, dispatchAudits, approvalsMap] = await Promise.all([
+    const [notesMap, plansMap, tripsMap, dispatchHistory, dispatchAudits, approvalsMap] = await Promise.all([
       getAppointmentNotesMap(orderIds),
       planIds.length ? getPickupPlansMap(planIds) : Promise.resolve(new Map() as Awaited<ReturnType<typeof getPickupPlansMap>>),
+      // Local planner trip tag ("Trip T-<n>"); a planner storage problem never breaks the list.
+      planIds.length
+        ? getActiveTripsMap(planIds).catch((err: any) => {
+            console.warn("[LocalTrip] trip lookup failed:", err?.message || err);
+            return new Map() as Awaited<ReturnType<typeof getActiveTripsMap>>;
+          })
+        : Promise.resolve(new Map() as Awaited<ReturnType<typeof getActiveTripsMap>>),
       // Actual pickup = the dispatch event recorded by the main app (status -> In Transit, or pickupDone)
       dispatchedIds.length
         ? db.orderStatusHistory.findMany({
@@ -413,6 +421,7 @@ export async function GET(req: NextRequest) {
         hasAppointmentSlip: hasAppointmentSlip({ documents }),
         actualPickupDate: actualPickup ? actualPickup.toISOString() : null,
         pickupPlan: plansMap.get(order.id) ?? null,
+        localTrip: tripsMap.get(order.id) ?? null,
         pendingApproval: approvalsMap.get(order.id) ?? null,
         courierPartner: effectiveCourier,
         boxDimensionGroups,

@@ -1,0 +1,696 @@
+/**
+ * Local planner trips: book, reschedule, cancel (server only).
+ *
+ * A trip is one stop's pickup on one day with one or more vehicles. Booking writes the trip, its
+ * vehicles (truck details and rate copied, so later edits never change a past trip) and the
+ * trip-order links, and moves each order to courier "Local" in one transaction. The planned pickup
+ * date is set right after commit through `setPlannedPickupDate` (it runs its own transaction and
+ * keeps the reschedule history). Juniors' changes are recorded as "Needs approval".
+ *
+ * Tables live in local-planner-storage.ts (created on the fly, not in the Prisma schema).
+ */
+import { randomUUID } from "crypto";
+import { db } from "./db";
+import type { SessionUser } from "./types";
+import { channelScopeWhere, channelsWith, isJuniorLogistics } from "./permissions";
+import { getChannelAliases } from "./channel-aliases";
+import { ensureLocalPlannerTables, getPlannerConfig } from "./local-planner-storage";
+import { getStopPlan } from "./local-planner-service";
+import { orderToPlannerInput } from "./local-planner-orders";
+import { ORDER_LIST_INCLUDE } from "./order-include";
+import { getPickupPlansMap, parsePlannedPickupInput, setPlannedPickupDate } from "./pickup-plan";
+import { recordJuniorAction, recordJuniorChanges } from "./change-approvals";
+import { LOCAL_COURIER_NAME, isSameCourier } from "./courier-defaults";
+import { hasInTransitMarker, isClosedOrder } from "./order-filters";
+import { istDayStart } from "./date-utils";
+import { validateAssignment, type Load, type TruckOption } from "../modules/local-planner";
+
+/* ───────────────────────── Types ───────────────────────── */
+
+export interface BookTripInput {
+  stopKey: string;
+  pickupDate: string;
+  vehicles: Array<{
+    truckId: string;
+    vehicleNo?: string;
+    driverPhone?: string;
+    loads: Array<{ orderId: string; boxes: number | null }>;
+  }>;
+}
+
+export interface LocalTrip {
+  id: string;
+  number: number;
+  stopKey: string;
+  stopLabel: string;
+  pickupDate: string;
+  status: "BOOKED" | "CANCELLED";
+  totalCost: number;
+  createdBy: string | null;
+  createdAt: string;
+  vehicles: Array<{
+    id: string;
+    truckName: string;
+    capacityCbm: number;
+    ratePerTrip: number;
+    vehicleNo: string | null;
+    driverPhone: string | null;
+    orders: Array<{ orderId: string; roPoNumber: string; boxes: number | null }>;
+  }>;
+}
+
+export type TripResult = { ok: true; trip: LocalTrip } | { ok: false; status: number; error: string };
+export type TripListFilter = "upcoming" | "past" | "cancelled";
+
+const VEHICLE_NO_MAX = 30;
+const DRIVER_PHONE_MAX = 40;
+
+/* ───────────────────────── Pure helpers ───────────────────────── */
+
+/** Optional text field: undefined stays undefined, "" / null → null, trimmed, length-capped. */
+function optionalText(value: unknown, max: number, label: string): { ok: true; value: string | null | undefined } | { ok: false; error: string } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null) return { ok: true, value: null };
+  if (typeof value !== "string") return { ok: false, error: `${label} must be text` };
+  const t = value.trim();
+  if (t.length > max) return { ok: false, error: `${label} is too long (max ${max} characters)` };
+  return { ok: true, value: t || null };
+}
+
+/** Shape check of the POST body (400 on failure). Pure. */
+export function parseBookTripInput(body: unknown): { ok: true; input: BookTripInput } | { ok: false; error: string } {
+  if (!body || typeof body !== "object") return { ok: false, error: "Body must be a JSON object" };
+  const b = body as Record<string, unknown>;
+  if (typeof b.stopKey !== "string" || !b.stopKey.trim()) return { ok: false, error: "stopKey is required" };
+  if (typeof b.pickupDate !== "string" || !parsePlannedPickupInput(b.pickupDate)) {
+    return { ok: false, error: "pickupDate must be a valid date (YYYY-MM-DD)" };
+  }
+  if (!Array.isArray(b.vehicles) || b.vehicles.length === 0) return { ok: false, error: "At least one vehicle is required" };
+
+  const vehicles: BookTripInput["vehicles"] = [];
+  for (const raw of b.vehicles) {
+    if (!raw || typeof raw !== "object") return { ok: false, error: "Each vehicle must be an object" };
+    const v = raw as Record<string, unknown>;
+    if (typeof v.truckId !== "string" || !v.truckId.trim()) return { ok: false, error: "Each vehicle needs a truckId" };
+    const vehicleNo = optionalText(v.vehicleNo, VEHICLE_NO_MAX, "Vehicle number");
+    if (!vehicleNo.ok) return vehicleNo;
+    const driverPhone = optionalText(v.driverPhone, DRIVER_PHONE_MAX, "Driver phone");
+    if (!driverPhone.ok) return driverPhone;
+    if (!Array.isArray(v.loads) || v.loads.length === 0) return { ok: false, error: "Each vehicle needs at least one order" };
+    const loads: Array<{ orderId: string; boxes: number | null }> = [];
+    for (const l of v.loads) {
+      if (!l || typeof l !== "object") return { ok: false, error: "Each load must be an object" };
+      const { orderId, boxes } = l as Record<string, unknown>;
+      if (typeof orderId !== "string" || !orderId.trim()) return { ok: false, error: "Each load needs an orderId" };
+      if (boxes !== null && boxes !== undefined && !(typeof boxes === "number" && Number.isInteger(boxes) && boxes >= 1)) {
+        return { ok: false, error: "boxes must be a whole number of at least 1, or null for the whole order" };
+      }
+      loads.push({ orderId: orderId.trim(), boxes: typeof boxes === "number" ? boxes : null });
+    }
+    vehicles.push({
+      truckId: v.truckId.trim(),
+      ...(vehicleNo.value ? { vehicleNo: vehicleNo.value } : {}),
+      ...(driverPhone.value ? { driverPhone: driverPhone.value } : {}),
+      loads,
+    });
+  }
+  return { ok: true, input: { stopKey: b.stopKey.trim(), pickupDate: b.pickupDate.trim(), vehicles } };
+}
+
+/** PATCH body for a vehicle's details. Pure. */
+export function parseVehiclePatch(
+  body: unknown
+): { ok: true; patch: { vehicleNo?: string | null; driverPhone?: string | null } } | { ok: false; error: string } {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const vehicleNo = optionalText(b.vehicleNo, VEHICLE_NO_MAX, "Vehicle number");
+  if (!vehicleNo.ok) return vehicleNo;
+  const driverPhone = optionalText(b.driverPhone, DRIVER_PHONE_MAX, "Driver phone");
+  if (!driverPhone.ok) return driverPhone;
+  const patch: { vehicleNo?: string | null; driverPhone?: string | null } = {};
+  if (vehicleNo.value !== undefined) patch.vehicleNo = vehicleNo.value;
+  if (driverPhone.value !== undefined) patch.driverPhone = driverPhone.value;
+  return { ok: true, patch };
+}
+
+export interface TripOrderInfo {
+  roPoNumber: string;
+  /** Raw CBM of the whole order. */
+  cbm: number;
+  /** Total boxes of the order (from its carton groups). */
+  totalBoxes: number;
+}
+
+/**
+ * Turns the requested vehicles into engine loads, checking that each whole order is on the trip
+ * exactly once and that a split order's box counts add up to its total. A split part's CBM is the
+ * order's CBM shared by box count. Pure.
+ */
+export function buildTripLoads(
+  vehicles: BookTripInput["vehicles"],
+  orders: Map<string, TripOrderInfo>
+): { ok: true; loads: Load[][] } | { ok: false; error: string } {
+  const label = (id: string) => orders.get(id)?.roPoNumber || id;
+  const wholeCount = new Map<string, number>();
+  const splitBoxes = new Map<string, number>();
+  const loads: Load[][] = [];
+
+  for (let vi = 0; vi < vehicles.length; vi++) {
+    const seenHere = new Set<string>();
+    const list: Load[] = [];
+    for (const l of vehicles[vi].loads) {
+      const info = orders.get(l.orderId);
+      if (!info) return { ok: false, error: `Order ${l.orderId} is not ready for a local pickup at this stop` };
+      if (seenHere.has(l.orderId)) return { ok: false, error: `${label(l.orderId)} appears twice on one vehicle` };
+      seenHere.add(l.orderId);
+      if (l.boxes === null) {
+        wholeCount.set(l.orderId, (wholeCount.get(l.orderId) ?? 0) + 1);
+        list.push({ loadId: l.orderId, orderId: l.orderId, cbm: info.cbm, boxes: null });
+      } else {
+        splitBoxes.set(l.orderId, (splitBoxes.get(l.orderId) ?? 0) + l.boxes);
+        const cbm = info.totalBoxes > 0 ? (info.cbm * l.boxes) / info.totalBoxes : info.cbm;
+        list.push({ loadId: `${l.orderId}#${vi + 1}`, orderId: l.orderId, cbm, boxes: l.boxes });
+      }
+    }
+    loads.push(list);
+  }
+
+  for (const [id, n] of wholeCount) {
+    if (splitBoxes.has(id)) return { ok: false, error: `${label(id)} is both whole and split; send it one way only` };
+    if (n > 1) return { ok: false, error: `${label(id)} is on more than one vehicle; split it by boxes instead` };
+  }
+  for (const [id, sum] of splitBoxes) {
+    const total = orders.get(id)!.totalBoxes;
+    if (sum !== total) return { ok: false, error: `${label(id)} has ${total} boxes but the vehicles carry ${sum}` };
+  }
+  return { ok: true, loads };
+}
+
+/** Unique-key violation from a Prisma raw query (P2010 with Postgres 23505) or a model call (P2002). */
+export function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: unknown; meta?: { code?: unknown }; message?: unknown } | null;
+  if (!e || typeof e !== "object") return false;
+  if (e.code === "P2002") return true;
+  if (e.code !== "P2010") return false;
+  return e.meta?.code === "23505" || (typeof e.message === "string" && e.message.includes("23505"));
+}
+
+/* ───────────────────────── Reads ───────────────────────── */
+
+/** Orders on a BOOKED trip (active links). The planner leaves them out. */
+export async function getActiveTripOrderIds(client: any = db): Promise<Set<string>> {
+  await ensureLocalPlannerTables(client);
+  const rows: any[] = await client.$queryRawUnsafe(
+    `SELECT DISTINCT o."orderId"
+       FROM "LocalTripOrder" o JOIN "LocalTrip" t ON t."id" = o."tripId"
+      WHERE o."active" AND t."status" = 'BOOKED'`
+  );
+  return new Set(rows.map((r) => r.orderId as string));
+}
+
+/** orderId → its active trip, for the given orders. */
+export async function getActiveTripsMap(orderIds: string[], client: any = db): Promise<Map<string, { id: string; number: number }>> {
+  const map = new Map<string, { id: string; number: number }>();
+  if (!orderIds.length) return map;
+  await ensureLocalPlannerTables(client);
+  const rows: any[] = await client.$queryRawUnsafe(
+    `SELECT DISTINCT o."orderId", t."id", t."number"
+       FROM "LocalTripOrder" o JOIN "LocalTrip" t ON t."id" = o."tripId"
+      WHERE o."active" AND t."status" = 'BOOKED' AND o."orderId" = ANY($1::text[])`,
+    orderIds
+  );
+  for (const r of rows) map.set(r.orderId, { id: r.id, number: Number(r.number) });
+  return map;
+}
+
+const iso = (v: any): string => new Date(v).toISOString();
+
+/** Loads trips with vehicles and orders. Cancelled trips show their (inactive) links; booked ones only active links. */
+async function loadTrips(tripIds: string[], client: any = db): Promise<LocalTrip[]> {
+  if (!tripIds.length) return [];
+  const trips: any[] = await client.$queryRawUnsafe(
+    `SELECT "id", "number", "stopKey", "stopLabel", "pickupDate", "status", "totalCost", "createdBy", "createdAt"
+       FROM "LocalTrip" WHERE "id" = ANY($1::text[])`,
+    tripIds
+  );
+  const vehicles: any[] = await client.$queryRawUnsafe(
+    `SELECT "id", "tripId", "truckName", "capacityCbm", "ratePerTrip", "vehicleNo", "driverPhone"
+       FROM "LocalTripVehicle" WHERE "tripId" = ANY($1::text[]) ORDER BY "tripId", "id"`,
+    tripIds
+  );
+  const links: any[] = await client.$queryRawUnsafe(
+    `SELECT o."tripId", o."vehicleId", o."orderId", o."boxes", o."active"
+       FROM "LocalTripOrder" o WHERE o."tripId" = ANY($1::text[]) ORDER BY o."id"`,
+    tripIds
+  );
+  const orderRows = await client.consignmentOrder.findMany({
+    where: { id: { in: Array.from(new Set(links.map((l) => l.orderId as string))) } },
+    select: { id: true, roPoNumber: true },
+  });
+  const roById = new Map<string, string>(orderRows.map((o: any) => [o.id, o.roPoNumber]));
+  const byId = new Map(tripIds.map((id, i) => [id, i]));
+
+  return trips
+    .map((t): LocalTrip => {
+      const status = t.status === "CANCELLED" ? "CANCELLED" : "BOOKED";
+      return {
+        id: t.id,
+        number: Number(t.number),
+        stopKey: t.stopKey ?? "",
+        stopLabel: t.stopLabel ?? "",
+        pickupDate: iso(t.pickupDate),
+        status,
+        totalCost: Number(t.totalCost) || 0,
+        createdBy: t.createdBy ?? null,
+        createdAt: iso(t.createdAt),
+        vehicles: vehicles
+          .filter((v) => v.tripId === t.id)
+          .map((v) => ({
+            id: v.id,
+            truckName: v.truckName ?? "",
+            capacityCbm: Number(v.capacityCbm) || 0,
+            ratePerTrip: Number(v.ratePerTrip) || 0,
+            vehicleNo: v.vehicleNo ?? null,
+            driverPhone: v.driverPhone ?? null,
+            orders: links
+              .filter((l) => l.vehicleId === v.id && (status === "CANCELLED" || l.active))
+              .map((l) => ({ orderId: l.orderId, roPoNumber: roById.get(l.orderId) ?? "", boxes: l.boxes === null ? null : Number(l.boxes) })),
+          })),
+      };
+    })
+    .sort((a, b) => (byId.get(a.id) ?? 0) - (byId.get(b.id) ?? 0));
+}
+
+async function loadTrip(tripId: string): Promise<LocalTrip | null> {
+  return (await loadTrips([tripId]))[0] ?? null;
+}
+
+/** Channel codes (with aliases) the user works on in App 2. */
+function scopeChannels(user: SessionUser): Set<string> {
+  return new Set(channelsWith(user, "logistics.desk").flatMap((c) => getChannelAliases(c)));
+}
+
+/** Trips whose every order is on the user's platforms. Upcoming: BOOKED from today (IST); past: BOOKED before; cancelled. */
+export async function listTrips(user: SessionUser, filter: TripListFilter): Promise<LocalTrip[]> {
+  await ensureLocalPlannerTables();
+  const todayStart = istDayStart();
+  let sql: string;
+  let params: unknown[];
+  if (filter === "cancelled") {
+    sql = `SELECT "id" FROM "LocalTrip" WHERE "status" = 'CANCELLED' ORDER BY "pickupDate" DESC, "number" DESC LIMIT 200`;
+    params = [];
+  } else if (filter === "past") {
+    sql = `SELECT "id" FROM "LocalTrip" WHERE "status" = 'BOOKED' AND "pickupDate" < $1 ORDER BY "pickupDate" DESC, "number" DESC LIMIT 200`;
+    params = [todayStart];
+  } else {
+    sql = `SELECT "id" FROM "LocalTrip" WHERE "status" = 'BOOKED' AND "pickupDate" >= $1 ORDER BY "pickupDate" ASC, "number" ASC LIMIT 200`;
+    params = [todayStart];
+  }
+  const rows: any[] = await db.$queryRawUnsafe(sql, ...params);
+  const ids = rows.map((r) => r.id as string);
+  if (!ids.length) return [];
+
+  // Scope: every order linked to the trip (active or not) must be on one of the user's platforms.
+  const links: any[] = await db.$queryRawUnsafe(
+    `SELECT DISTINCT "tripId", "orderId" FROM "LocalTripOrder" WHERE "tripId" = ANY($1::text[])`,
+    ids
+  );
+  const orders = await db.consignmentOrder.findMany({
+    where: { id: { in: Array.from(new Set(links.map((l) => l.orderId as string))) } },
+    select: { id: true, channel: true },
+  });
+  const allowed = scopeChannels(user);
+  const channelById = new Map(orders.map((o) => [o.id, o.channel]));
+  const visible = ids.filter((id) => {
+    const mine = links.filter((l) => l.tripId === id);
+    return mine.length > 0 && mine.every((l) => allowed.has(channelById.get(l.orderId) ?? "\u0000"));
+  });
+  return loadTrips(visible);
+}
+
+/* ───────────────────────── Writes ───────────────────────── */
+
+class TripConflict extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+const fail = (status: number, error: string): TripResult => ({ ok: false, status, error });
+const actorName = (user: SessionUser) => user.name || user.username;
+
+/** RO numbers for order ids the user may see (falls back to the id). */
+async function roLabels(user: SessionUser, orderIds: string[]): Promise<Map<string, string>> {
+  const rows = await db.consignmentOrder.findMany({
+    where: { AND: [{ id: { in: orderIds } }, channelScopeWhere(user)] },
+    select: { id: true, roPoNumber: true },
+  });
+  const map = new Map<string, string>(orderIds.map((id) => [id, id]));
+  for (const r of rows) map.set(r.id, r.roPoNumber);
+  return map;
+}
+
+export async function bookTrip(user: SessionUser, input: BookTripInput): Promise<TripResult> {
+  if (!user.isLogisticsAuthorized) return fail(403, "Forbidden: Access restricted");
+  const date = parsePlannedPickupInput(input.pickupDate);
+  if (!date) return fail(400, "pickupDate must be a valid date (YYYY-MM-DD)");
+  await ensureLocalPlannerTables();
+
+  const allOrderIds = Array.from(new Set(input.vehicles.flatMap((v) => v.loads.map((l) => l.orderId))));
+  if (!allOrderIds.length) return fail(400, "At least one order is required");
+
+  // 1. Already on an active trip (the planner hides those orders, so check first for a clear message).
+  const onTrip = await getActiveTripsMap(allOrderIds);
+  if (onTrip.size) {
+    const labels = await roLabels(user, [...onTrip.keys()]);
+    const [id, t] = [...onTrip.entries()][0];
+    return fail(409, `${labels.get(id)} is already on trip T-${t.number}`);
+  }
+
+  // 2. Re-load the stop with the user's scope and the booking-desk rules.
+  const scope = await getStopPlan(user, input.stopKey, allOrderIds);
+  if (!scope) return fail(404, "Unknown stop");
+  const inScope = new Map(scope.orders.map((o) => [o.id, o]));
+  const missing = allOrderIds.filter((id) => !inScope.has(id));
+  if (missing.length) {
+    const labels = await roLabels(user, missing);
+    const id = missing[0];
+    const needsSizes = scope.needsSizes.some((o) => o.id === id);
+    return fail(
+      409,
+      needsSizes
+        ? `${labels.get(id)} needs carton sizes before it can go on a trip`
+        : `${labels.get(id)} is not ready for a local pickup at this stop`
+    );
+  }
+
+  // 3. Whole orders once, split box counts add up (box totals from the order's carton groups).
+  const orderRows = await db.consignmentOrder.findMany({ where: { id: { in: allOrderIds } }, include: ORDER_LIST_INCLUDE });
+  const info = new Map<string, TripOrderInfo>();
+  for (const o of orderRows) {
+    const p = orderToPlannerInput(o);
+    if (!p) continue;
+    info.set(o.id, { roPoNumber: o.roPoNumber, cbm: p.cbm, totalBoxes: p.boxes.reduce((s, b) => s + b.count, 0) });
+  }
+  const built = buildTripLoads(input.vehicles, info);
+  if (!built.ok) return fail(409, built.error);
+
+  // 4. Every truck active with a rate for this stop.
+  const config = await getPlannerConfig();
+  const available = new Map(scope.trucks.map((t) => [t.truckId, t]));
+  const chosen: TruckOption[] = [];
+  for (const v of input.vehicles) {
+    const truck = available.get(v.truckId);
+    if (!truck) {
+      const name = config.trucks.find((t) => t.id === v.truckId)?.name ?? v.truckId;
+      return fail(409, `${name} is not available for this stop (inactive or no rate)`);
+    }
+    chosen.push(truck);
+  }
+
+  // 5. Fit, with the same tolerances as the planner.
+  const tol = { loadBufferPct: config.settings.loadBufferPct, overloadPct: config.settings.overloadPct };
+  const check = validateAssignment(chosen.map((truck, i) => ({ truck, loads: built.loads[i] })), tol);
+  if (!check.ok) return fail(409, check.problems.join("; "));
+
+  const plansBefore = await getPickupPlansMap(allOrderIds);
+  const totalCost = chosen.reduce((s, t) => s + t.ratePerTrip, 0);
+  const tripId = randomUUID();
+  const junior = isJuniorLogistics(user);
+  const by = actorName(user);
+
+  let number: number;
+  try {
+    number = await db.$transaction(
+      async (tx: any) => {
+        // Lock the orders (stable order, no deadlocks) so two bookings of the same order serialise,
+        // then re-check: the partial unique index only covers whole orders, not split ones.
+        const locked: any[] = await tx.$queryRawUnsafe(
+          `SELECT "id", "channel", "roPoNumber", "courierPartner", "pickupDone", "isDeleted" FROM "ConsignmentOrder"
+            WHERE "id" = ANY($1::text[]) ORDER BY "id" FOR UPDATE`,
+          allOrderIds
+        );
+        const gone = locked.find((o) => o.pickupDone === true || o.isDeleted === true);
+        if (gone || locked.length !== allOrderIds.length) {
+          throw new TripConflict(409, `${gone?.roPoNumber ?? "An order"} is no longer ready for a local pickup`);
+        }
+        const taken: any[] = await tx.$queryRawUnsafe(
+          `SELECT o."orderId", t."number" FROM "LocalTripOrder" o JOIN "LocalTrip" t ON t."id" = o."tripId"
+            WHERE o."active" AND t."status" = 'BOOKED' AND o."orderId" = ANY($1::text[]) LIMIT 1`,
+          allOrderIds
+        );
+        if (taken.length) {
+          const ro = locked.find((o) => o.id === taken[0].orderId)?.roPoNumber ?? taken[0].orderId;
+          throw new TripConflict(409, `${ro} is already on trip T-${Number(taken[0].number)}`);
+        }
+
+        // Next trip number: a transaction-scoped advisory lock serialises numbering, then MAX + 1
+        // (FOR UPDATE cannot be combined with an aggregate, and a row lock would not see new rows).
+        await tx.$queryRawUnsafe(`SELECT 1 AS "ok" FROM pg_advisory_xact_lock(hashtext('LocalTrip.number'))`);
+        const maxRows: any[] = await tx.$queryRawUnsafe(`SELECT COALESCE(MAX("number"), 0)::int AS "max" FROM "LocalTrip"`);
+        const n = Number(maxRows[0]?.max ?? 0) + 1;
+
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "LocalTrip" ("id", "number", "stopKey", "stopLabel", "pickupDate", "status", "totalCost", "createdBy", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, $5, 'BOOKED', $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+          tripId, n, input.stopKey, scope.stop.label, date, totalCost, by
+        );
+        for (let i = 0; i < input.vehicles.length; i++) {
+          const v = input.vehicles[i];
+          const t = chosen[i];
+          const vehicleId = randomUUID();
+          await tx.$executeRawUnsafe(
+            `INSERT INTO "LocalTripVehicle" ("id", "tripId", "truckId", "truckName", "capacityCbm", "ratePerTrip", "vehicleNo", "driverPhone")
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            vehicleId, tripId, t.truckId, t.name, t.capacityCbm, t.ratePerTrip, v.vehicleNo ?? null, v.driverPhone ?? null
+          );
+          for (const l of v.loads) {
+            await tx.$executeRawUnsafe(
+              `INSERT INTO "LocalTripOrder" ("id", "tripId", "vehicleId", "orderId", "boxes", "active") VALUES ($1, $2, $3, $4, $5, true)`,
+              randomUUID(), tripId, vehicleId, l.orderId, l.boxes
+            );
+          }
+        }
+
+        // Courier → Local, audited like the orders PATCH route (sibling rows of the same RO follow).
+        for (const o of locked) {
+          if (isSameCourier(o.courierPartner, LOCAL_COURIER_NAME)) continue;
+          await tx.consignmentOrder.update({ where: { id: o.id }, data: { courierPartner: LOCAL_COURIER_NAME, updatedAt: new Date() } });
+          await tx.consignmentOrder.updateMany({
+            where: {
+              id: { notIn: allOrderIds },
+              channel: o.channel,
+              roPoNumber: o.roPoNumber,
+              NOT: [{ isDeleted: true }, { isArchived: true }],
+            },
+            data: { courierPartner: LOCAL_COURIER_NAME, updatedAt: new Date() },
+          });
+          await tx.auditLog.create({
+            data: {
+              orderId: o.id,
+              userId: user.id,
+              userName: by,
+              userRole: null,
+              action: "UPDATE",
+              fieldChanged: "courierPartner",
+              oldValue: o.courierPartner || "(none)",
+              newValue: LOCAL_COURIER_NAME,
+              metadata: { app: "Appointment Management", channel: o.channel, roPoNumber: o.roPoNumber, source: "Local planner", trip: `T-${n}` },
+            },
+          });
+          // Junior: the courier change and its approval record commit (or roll back) together.
+          if (junior) {
+            await recordJuniorChanges(
+              user,
+              { id: o.id, channel: o.channel, roPoNumber: o.roPoNumber },
+              [{ kind: "FIELD", field: "courierPartner", oldValue: o.courierPartner ?? null, newValue: LOCAL_COURIER_NAME }],
+              tx
+            );
+          }
+        }
+        return n;
+      },
+      { timeout: 20_000 }
+    );
+  } catch (err) {
+    if (err instanceof TripConflict) return fail(err.status, err.message);
+    if (isUniqueViolation(err)) {
+      const labels = await roLabels(user, allOrderIds);
+      const taken = await getActiveTripsMap(allOrderIds);
+      const id = [...taken.keys()][0];
+      return fail(409, id ? `${labels.get(id)} is already on trip T-${taken.get(id)!.number}` : "Another trip was booked at the same time; reload and try again");
+    }
+    throw err;
+  }
+
+  // After commit: planned pickup dates (own transaction, keeps history) and junior approvals.
+  const truckNamesByOrder = new Map<string, string[]>();
+  input.vehicles.forEach((v, i) => {
+    for (const l of v.loads) truckNamesByOrder.set(l.orderId, [...(truckNamesByOrder.get(l.orderId) ?? []), chosen[i].name]);
+  });
+  for (const id of allOrderIds) {
+    const o = info.get(id)!;
+    const row = orderRows.find((r) => r.id === id)!;
+    try {
+      const before = plansBefore.get(id)?.plannedPickupDate ?? null;
+      const res = await setPlannedPickupDate(id, date, { reason: `Local trip T-${number}`, changedBy: by });
+      if (junior && res.changed) {
+        await recordJuniorChanges(user, { id, channel: row.channel, roPoNumber: o.roPoNumber }, [
+          {
+            kind: "PICKUP_PLAN",
+            field: "plannedPickupDate",
+            label: before ? "Planned pickup date (rescheduled)" : "Planned pickup date",
+            oldValue: before,
+            newValue: date,
+          },
+        ]);
+      }
+    } catch (err: any) {
+      console.error(`[LocalTrip] T-${number}: planned pickup date for ${o.roPoNumber} failed:`, err?.message || err);
+    }
+    await recordJuniorAction(user, id, "Local trip booked", `T-${number} · ${Array.from(new Set(truckNamesByOrder.get(id) ?? [])).join(", ")}`);
+  }
+
+  const trip = await loadTrip(tripId);
+  return trip ? { ok: true, trip } : fail(500, "Trip was booked but could not be read back");
+}
+
+/**
+ * Loads a trip for a write: 404 when missing or when any of its orders is outside the user's
+ * platforms; 409 when cancelled. Returns the trip's active order rows.
+ */
+async function loadTripForWrite(user: SessionUser, tripId: string) {
+  if (!user.isLogisticsAuthorized) return { error: fail(403, "Forbidden: Access restricted") } as const;
+  await ensureLocalPlannerTables();
+  const rows: any[] = await db.$queryRawUnsafe(`SELECT "id", "number", "status", "pickupDate" FROM "LocalTrip" WHERE "id" = $1`, tripId);
+  const t = rows[0];
+  if (!t) return { error: fail(404, "Trip not found") } as const;
+  const links: any[] = await db.$queryRawUnsafe(`SELECT DISTINCT "orderId" FROM "LocalTripOrder" WHERE "tripId" = $1`, tripId);
+  const ids = links.map((l) => l.orderId as string);
+  const orders = await db.consignmentOrder.findMany({
+    where: { AND: [{ id: { in: ids } }, channelScopeWhere(user)] },
+    select: {
+      id: true, channel: true, roPoNumber: true, status: true, courierStatus: true, pickupDone: true,
+      isArchived: true, customData: true, grnStatus: true,
+    },
+  });
+  if (orders.length !== ids.length) return { error: fail(404, "Trip not found") } as const;
+  if (t.status === "CANCELLED") return { error: fail(409, `Trip T-${Number(t.number)} is cancelled`) } as const;
+  return { number: Number(t.number), orders } as const;
+}
+
+export async function rescheduleTrip(user: SessionUser, tripId: string, pickupDate: string): Promise<TripResult> {
+  const date = parsePlannedPickupInput(pickupDate);
+  if (!date) return fail(400, "pickupDate must be a valid date (YYYY-MM-DD)");
+  const loaded = await loadTripForWrite(user, tripId);
+  if ("error" in loaded) return loaded.error!;
+  const { number, orders } = loaded;
+  const picked = orders.find((o) => hasInTransitMarker(o as any) || isClosedOrder(o as any));
+  if (picked) return fail(409, `${picked.roPoNumber} has already been picked up; the trip date can no longer change`);
+
+  const n: number = await db.$executeRawUnsafe(
+    `UPDATE "LocalTrip" SET "pickupDate" = $2, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1 AND "status" = 'BOOKED'`,
+    tripId, date
+  );
+  if (!n) return fail(409, `Trip T-${number} is cancelled`);
+
+  const active: any[] = await db.$queryRawUnsafe(`SELECT DISTINCT "orderId" FROM "LocalTripOrder" WHERE "tripId" = $1 AND "active"`, tripId);
+  const activeIds = new Set(active.map((a) => a.orderId as string));
+  const plansBefore = await getPickupPlansMap([...activeIds]);
+  const junior = isJuniorLogistics(user);
+  for (const o of orders) {
+    if (!activeIds.has(o.id)) continue;
+    try {
+      const before = plansBefore.get(o.id)?.plannedPickupDate ?? null;
+      const res = await setPlannedPickupDate(o.id, date, { reason: `Local trip T-${number} rescheduled`, changedBy: actorName(user) });
+      if (junior && res.changed) {
+        await recordJuniorChanges(user, o, [
+          {
+            kind: "PICKUP_PLAN",
+            field: "plannedPickupDate",
+            label: before ? "Planned pickup date (rescheduled)" : "Planned pickup date",
+            oldValue: before,
+            newValue: date,
+          },
+        ]);
+      }
+    } catch (err: any) {
+      console.error(`[LocalTrip] T-${number}: reschedule of ${o.roPoNumber} failed:`, err?.message || err);
+    }
+  }
+  const trip = await loadTrip(tripId);
+  return trip ? { ok: true, trip } : fail(404, "Trip not found");
+}
+
+export async function updateTripVehicle(
+  user: SessionUser,
+  tripId: string,
+  vehicleId: string,
+  patch: { vehicleNo?: string | null; driverPhone?: string | null }
+): Promise<TripResult> {
+  const loaded = await loadTripForWrite(user, tripId);
+  if ("error" in loaded) return loaded.error!;
+  const n: number = await db.$executeRawUnsafe(
+    `UPDATE "LocalTripVehicle"
+        SET "vehicleNo" = CASE WHEN $3::boolean THEN $4::text ELSE "vehicleNo" END,
+            "driverPhone" = CASE WHEN $5::boolean THEN $6::text ELSE "driverPhone" END
+      WHERE "id" = $1 AND "tripId" = $2`,
+    vehicleId,
+    tripId,
+    patch.vehicleNo !== undefined,
+    patch.vehicleNo ?? null,
+    patch.driverPhone !== undefined,
+    patch.driverPhone ?? null
+  );
+  if (!n) return fail(404, "Vehicle not found on this trip");
+  await db.$executeRawUnsafe(`UPDATE "LocalTrip" SET "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`, tripId);
+  const trip = await loadTrip(tripId);
+  return trip ? { ok: true, trip } : fail(404, "Trip not found");
+}
+
+export async function cancelTrip(user: SessionUser, tripId: string): Promise<TripResult> {
+  const loaded = await loadTripForWrite(user, tripId);
+  if ("error" in loaded) return loaded.error!;
+  const { number, orders } = loaded;
+  const picked = orders.find((o) => hasInTransitMarker(o as any) || isClosedOrder(o as any));
+  if (picked) return fail(409, `${picked.roPoNumber} has already been picked up; the trip can no longer be cancelled`);
+
+  let activeIds: string[];
+  try {
+    activeIds = await db.$transaction(async (tx: any) => {
+      const n: number = await tx.$executeRawUnsafe(
+        `UPDATE "LocalTrip" SET "status" = 'CANCELLED', "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1 AND "status" = 'BOOKED'`,
+        tripId
+      );
+      if (!n) throw new TripConflict(409, `Trip T-${number} is cancelled`);
+      const active: any[] = await tx.$queryRawUnsafe(
+        `UPDATE "LocalTripOrder" SET "active" = false WHERE "tripId" = $1 AND "active" RETURNING "orderId"`,
+        tripId
+      );
+      return Array.from(new Set(active.map((a) => a.orderId as string)));
+    });
+  } catch (err) {
+    if (err instanceof TripConflict) return fail(err.status, err.message);
+    throw err;
+  }
+
+  // Courier stays Local; the planned date is cleared so the orders return to "Not booked yet".
+  const plansBefore = await getPickupPlansMap(activeIds);
+  const junior = isJuniorLogistics(user);
+  for (const o of orders) {
+    if (!activeIds.includes(o.id)) continue;
+    try {
+      const before = plansBefore.get(o.id)?.plannedPickupDate ?? null;
+      const res = await setPlannedPickupDate(o.id, null, { reason: `Local trip T-${number} cancelled`, changedBy: actorName(user) });
+      if (junior && res.changed) {
+        await recordJuniorChanges(user, o, [
+          { kind: "PICKUP_PLAN", field: "plannedPickupDate", label: "Planned pickup date (trip cancelled)", oldValue: before, newValue: null },
+        ]);
+      }
+    } catch (err: any) {
+      console.error(`[LocalTrip] T-${number}: clearing the planned date of ${o.roPoNumber} failed:`, err?.message || err);
+    }
+    await recordJuniorAction(user, o.id, "Local trip cancelled", `T-${number}`);
+  }
+  const trip = await loadTrip(tripId);
+  return trip ? { ok: true, trip } : fail(404, "Trip not found");
+}

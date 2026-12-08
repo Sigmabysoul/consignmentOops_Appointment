@@ -10,6 +10,9 @@ import { ORDER_LIST_INCLUDE } from "./order-include";
 import { getPickupPlansMap } from "./pickup-plan";
 import { ensureLocalPlannerTables, getPlannerConfig, listWarehousePresets } from "./local-planner-storage";
 import { orderToPlannerInput, type PlannerOrderRow } from "./local-planner-orders";
+// Orders already on an active trip leave the planner. (local-trips imports getStopPlan back; both
+// are only used inside functions, so the cycle is safe.)
+import { getActiveTripOrderIds } from "./local-trips";
 import { summarizeCartons } from "./dimension-helper";
 import {
   buildStops,
@@ -24,11 +27,6 @@ import {
 } from "../modules/local-planner";
 
 export type { PlannerOrderRow } from "./local-planner-orders";
-
-// Replaced in Task 6 (src/lib/local-trips.ts): orders already on an active trip leave the planner.
-async function getActiveTripOrderIds(): Promise<Set<string>> {
-  return new Set();
-}
 
 const round3 = (n: number) => Number(n.toFixed(3));
 
