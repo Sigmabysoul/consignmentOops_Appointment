@@ -266,18 +266,21 @@ export async function savePlannerConfig(input: PlannerConfigInput, by: string, c
       await tx.$executeRawUnsafe(`DELETE FROM "LocalPlannerStopRate"`);
       const unique = new Map<string, StopRate>();
       for (const r of input.rates) unique.set(`${r.stopKey}\u0000${r.truckId}`, r);
-      for (const r of unique.values()) {
+      const rates = Array.from(unique.values());
+      // One statement for every rate (row-by-row inserts could outlast the transaction timeout).
+      if (rates.length) {
         await tx.$executeRawUnsafe(
-          `INSERT INTO "LocalPlannerStopRate" ("stopKey", "truckId", "ratePerTrip") VALUES ($1, $2, $3)`,
-          r.stopKey,
-          r.truckId,
-          r.ratePerTrip
+          `INSERT INTO "LocalPlannerStopRate" ("stopKey", "truckId", "ratePerTrip")
+           SELECT * FROM unnest($1::text[], $2::text[], $3::float8[])`,
+          rates.map((r) => r.stopKey),
+          rates.map((r) => r.truckId),
+          rates.map((r) => r.ratePerTrip)
         );
       }
     }
   };
 
-  if (typeof client.$transaction === "function") await client.$transaction(apply);
+  if (typeof client.$transaction === "function") await client.$transaction(apply, { timeout: 30_000 });
   else await apply(client);
   return getPlannerConfig(client);
 }
