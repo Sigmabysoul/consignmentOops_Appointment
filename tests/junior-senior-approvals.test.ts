@@ -13,6 +13,7 @@ import {
   sameApprovalValue,
   toApprovalValue,
   fieldLabel,
+  isLocalTripBookingEntry,
   type ChangeApproval,
 } from "../src/lib/change-approvals-state";
 
@@ -103,5 +104,16 @@ describe("Every order-changing route records junior changes", () => {
   });
   it("only seniors can use the approvals API", () => {
     assert.match(read("approvals/route.ts"), /isSeniorLogistics\(user\)/);
+  });
+});
+
+describe("Local planner bookings (R13)", () => {
+  it("only a booking's planned date, courier change and 'Local trip booked' action take an order off its trip", () => {
+    assert.equal(isLocalTripBookingEntry({ kind: "PICKUP_PLAN", field: "plannedPickupDate" }), true);
+    assert.equal(isLocalTripBookingEntry({ kind: "FIELD", field: "courierPartner" }), true);
+    assert.equal(isLocalTripBookingEntry({ kind: "ACTION", label: "Local trip booked" }), true);
+    assert.equal(isLocalTripBookingEntry({ kind: "ACTION", label: "Local trip cancelled" }), false);
+    assert.equal(isLocalTripBookingEntry({ kind: "FIELD", field: "trackingId" }), false);
+    assert.equal(isLocalTripBookingEntry({ kind: "NOTE", field: "personalNote" }), false);
   });
 });

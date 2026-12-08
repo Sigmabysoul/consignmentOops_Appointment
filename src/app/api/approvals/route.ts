@@ -51,7 +51,12 @@ export async function POST(req: NextRequest) {
       if (typeof body.id !== "string" || !body.id) return NextResponse.json({ error: "Missing change id." }, { status: 400 });
       const result = await rejectChange(body.id, reviewer, channels, note);
       if (!result.ok) return NextResponse.json({ error: result.error }, { status: 409 });
-      return NextResponse.json({ success: true, reverted: result.reverted, notReverted: result.notReverted ?? null });
+      return NextResponse.json({
+        success: true,
+        reverted: result.reverted,
+        notReverted: result.notReverted ?? null,
+        ...(result.removedFromTrips ? { removedFromTrips: result.removedFromTrips } : {}),
+      });
     }
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });
   } catch (error: any) {

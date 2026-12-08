@@ -134,3 +134,15 @@ export function groupApprovalsByOrder(items: ChangeApproval[]): Array<{ orderId:
   out.sort((a, b) => b.items[0].requestedAt.localeCompare(a.items[0].requestedAt));
   return out;
 }
+
+/**
+ * The approval entries a Local planner booking writes (ruling R13): rejecting one of them takes the
+ * order off the trip that booking created. Pure.
+ */
+export function isLocalTripBookingEntry(c: { kind: ApprovalKind; field?: string | null; label?: string | null }): boolean {
+  return (
+    c.kind === "PICKUP_PLAN" ||
+    (c.kind === "FIELD" && c.field === "courierPartner") ||
+    (c.kind === "ACTION" && c.label === "Local trip booked")
+  );
+}

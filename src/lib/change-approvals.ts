@@ -7,6 +7,9 @@
  *   pickup date or note puts the old value back, but only if nobody changed it again since (that
  *   newer value is never overwritten). Actions (uploads, bookings, Mark Delivered) cannot be undone
  *   from here; rejecting them records the decision so the senior can fix it by hand.
+ * - Ruling R13: rejecting a junior's Local planner booking (its planned date, its courier change or
+ *   its "Local trip booked" action) also takes the order off the trip that booking created, in the
+ *   same transaction; a trip left with no order is cancelled.
  *
  * Like LogisticsPickupPlan, the table is created on the fly and is deliberately NOT in either
  * Prisma schema, so the main app's `migrate deploy` never sees it.
@@ -15,11 +18,15 @@ import { randomUUID } from "crypto";
 import { db } from "./db";
 import { getChannelAliases } from "./channel-aliases";
 import { channelsWith, isJuniorLogistics, type PermissionHolder } from "./permissions";
-import { setPlannedPickupDate, getPickupPlansMap } from "./pickup-plan";
+import { setPlannedPickupDate, getPickupPlansMap, applyPlannedPickupDate, ensurePickupPlanTables } from "./pickup-plan";
+// local-trips imports this module back; both only use each other inside functions, so the cycle is safe.
+import { detachOrderFromTrip, tripsBookedWith } from "./local-trips";
+import { ensureLocalPlannerTables } from "./local-planner-storage";
 import { getSingleAppointmentNote, saveSingleAppointmentNote, deleteSingleAppointmentNote } from "./appointment-notes";
 import {
   DATE_FIELDS,
   fieldLabel,
+  isLocalTripBookingEntry,
   sameApprovalValue,
   toApprovalValue,
   type ApprovalKind,
@@ -296,7 +303,11 @@ export interface RejectResult {
   reverted: boolean;
   /** Why nothing was rolled back, when it wasn't. */
   notReverted?: string;
+  /** Local trips the order was taken off (R13), e.g. ["T-12"]. */
+  removedFromTrips?: string[];
 }
+
+const tripLabels = (trips: Array<{ number: number }>) => (trips.length ? { removedFromTrips: trips.map((t) => `T-${t.number}`) } : {});
 
 /**
  * Rejects one PENDING change. Revertible changes get their old value back unless the value has
@@ -316,6 +327,50 @@ export async function rejectChange(id: string, reviewer: Reviewer, channels: str
   if (!peek[0]) return { ok: false, error: "Change not found", reverted: false };
   const first = rowToApproval(peek[0]);
   if (first.status !== "PENDING") return { ok: false, error: `Already ${first.status.toLowerCase()}`, reverted: false };
+  // R13: the entry belongs to a Local planner booking whose trip still holds the order.
+  let onBookingTrip = false;
+  if (isLocalTripBookingEntry(first)) {
+    await ensureLocalPlannerTables();
+    onBookingTrip = (await tripsBookedWith(first.orderId, first.requestedAt)).length > 0;
+    if (onBookingTrip) await ensurePickupPlanTables();
+  }
+  const detach = (tx: any, orderId: string, requestedAt: string) =>
+    detachOrderFromTrip(tx, orderId, `Booking rejected by ${reviewer.name}`, { bookedAt: requestedAt, changedBy: reviewer.name });
+
+  if (first.kind === "PICKUP_PLAN" && onBookingTrip) {
+    // Same revert as below, but in one transaction with taking the order off the trip.
+    return db.$transaction(
+      async (tx: any) => {
+        const rows: any[] = await tx.$queryRawUnsafe(
+          `SELECT * FROM "LogisticsChangeApproval" WHERE "id" = $1 AND "channel" = ANY($2::text[]) FOR UPDATE`,
+          id,
+          channels
+        );
+        if (!rows[0]) return { ok: false, error: "Change not found", reverted: false };
+        const change = rowToApproval(rows[0]);
+        if (change.status !== "PENDING") return { ok: false, error: `Already ${change.status.toLowerCase()}`, reverted: false };
+        let reverted = false;
+        let notReverted: string | undefined;
+        const planRows: any[] = await tx.$queryRawUnsafe(
+          `SELECT "plannedPickupDate" FROM "LogisticsPickupPlan" WHERE "orderId" = $1 FOR UPDATE`,
+          change.orderId
+        );
+        const current = planRows[0] ? new Date(planRows[0].plannedPickupDate).toISOString() : null;
+        if (!sameApprovalValue("plannedPickupDate", current, change.newValue)) {
+          notReverted = "The planned pickup date has changed again since, so it was kept.";
+        } else {
+          const old = change.oldValue ? new Date(String(change.oldValue)) : null;
+          await applyPlannedPickupDate(tx, change.orderId, old, { reason: `Rejected by ${reviewer.name}`, changedBy: reviewer.name });
+          reverted = true;
+        }
+        const trips = await detach(tx, change.orderId, change.requestedAt);
+        await markRejected(tx, id, reviewer, reviewNote, reverted, notReverted);
+        return { ok: true, reverted, notReverted, ...tripLabels(trips) };
+      },
+      { timeout: 30_000 }
+    );
+  }
+
   if (first.kind === "PICKUP_PLAN") {
     let reverted = false;
     let notReverted: string | undefined;
@@ -363,8 +418,14 @@ export async function rejectChange(id: string, reviewer: Reviewer, channels: str
       }
     }
 
+    // R13: a rejected Local planner booking (courier change or "Local trip booked") leaves its trip.
+    const trips = onBookingTrip && isLocalTripBookingEntry(change) ? await detach(tx, change.orderId, change.requestedAt) : [];
+    if (trips.length && change.kind === "ACTION") {
+      notReverted = `Taken off local trip ${trips.map((t) => `T-${t.number}`).join(", ")}; review the courier and date changes separately.`;
+    }
+
     await markRejected(tx, id, reviewer, reviewNote, reverted, notReverted);
-    return { ok: true, reverted, notReverted };
+    return { ok: true, reverted, notReverted, ...tripLabels(trips) };
   });
 }
 

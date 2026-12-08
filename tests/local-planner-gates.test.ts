@@ -2,6 +2,7 @@
  * Local planner: the booking desk's gates apply to the planner too (needs Postgres).
  *   - "Book couriers" (courier.book) per platform, like PUT /api/orders/[id]/pickup-plan;
  *   - no Local trip for an order live with Delhivery / Shiprocket (no double booking);
+ *   - R13: a senior rejecting a junior's planner booking takes the order off that trip;
  * Run: npx tsx --test tests/local-planner-gates.test.ts (with DATABASE_URL pointing at a test database).
  */
 import { describe, it, before, after } from "node:test";
@@ -12,6 +13,8 @@ import { createSession, getSessionUser } from "../src/lib/auth";
 import { FORBIDDEN_PLATFORM } from "../src/lib/permissions";
 import { ensureLocalPlannerTables, getPlannerConfig, savePlannerConfig } from "../src/lib/local-planner-storage";
 import { getActiveTripsMap } from "../src/lib/local-trips";
+import { getPickupPlansMap } from "../src/lib/pickup-plan";
+import { rejectChange } from "../src/lib/change-approvals";
 import { getStopPlan } from "../src/lib/local-planner-service";
 import { GET as planGet } from "../src/app/api/local-planner/plan/route";
 import { POST as tripsPost } from "../src/app/api/local-planner/trips/route";
@@ -74,6 +77,7 @@ describe("local planner gates (needs Postgres)", () => {
 
     await makeUser("desk", ["order.view", "logistics.desk"]);
     await makeUser("booker", ["order.view", "logistics.desk", "courier.book"]);
+    await makeUser("junior", ["order.view", "logistics.desk", "courier.book"], ["logistics.junior"]);
 
     const preset = await db.clientPreset.create({
       data: { code: `TEST-LPG-${stamp}`, name: `Test LPG Warehouse ${stamp}`, channel, city: "Testville", address: `${stamp} Gate Road`, isActive: true },
@@ -99,7 +103,7 @@ describe("local planner gates (needs Postgres)", () => {
       ids[k] = o.id;
       orderIds.push(o.id);
     };
-    for (const k of ["P1", "P2"]) await create(k);
+    for (const k of ["P1", "P2", "J1", "J2", "J3"]) await create(k);
     await create("DL", { customData: { delhivery: { lrn: `LR-${stamp}` } } });
   });
 
@@ -187,5 +191,58 @@ describe("local planner gates (needs Postgres)", () => {
     assert.ok((await res.json()).error.includes("already booked with Delhivery One"));
     assert.equal(await tripCount(), before);
     assert.notEqual((await db.consignmentOrder.findUnique({ where: { id: ids.DL } }))!.courierPartner, "Local");
+  });
+  const senior = { id: "lpg-senior", name: "LPG senior" };
+  const pendingOf = async (k: string) =>
+    db.$queryRawUnsafe<any[]>(
+      `SELECT "id", "kind", "field", "label" FROM "LogisticsChangeApproval" WHERE "orderId" = $1 AND "status" = 'PENDING'`,
+      ids[k]
+    );
+  const tripStatus = async (tripId: string) =>
+    ((await db.$queryRawUnsafe(`SELECT "status" FROM "LocalTrip" WHERE "id" = $1`, tripId)) as any[])[0]?.status;
+
+  it("3a. junior books, senior rejects the planned date -> order off the trip, trip cancelled, back in planner defaults", async () => {
+    const res = await book("junior", ["J1"]);
+    assert.equal(res.status, 201, await res.clone().text());
+    const { trip } = await res.json();
+    const entry = (await pendingOf("J1")).find((e) => e.kind === "PICKUP_PLAN");
+    assert.ok(entry, "the booking left a pending planned-date entry");
+
+    const result = await rejectChange(entry.id, senior, [channel]);
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.reverted, true);
+    assert.deepEqual(result.removedFromTrips, [`T-${trip.number}`]);
+
+    assert.equal((await getActiveTripsMap([ids.J1])).size, 0, "not on any active trip");
+    assert.equal(await tripStatus(trip.id), "CANCELLED", "a trip with no order left is cancelled");
+    assert.equal((await getPickupPlansMap([ids.J1])).has(ids.J1), false);
+    const session = await getSessionUser(new NextRequest(base, { headers: auth("booker") }));
+    const row = (await getStopPlan(session!, stopKey))!.orders.find((o) => o.id === ids.J1);
+    assert.ok(row && row.defaultSelected, "back in the planner, ticked by default");
+  });
+
+  it("3b. rejecting the booking action / courier change of one order keeps the trip for the others until empty", async () => {
+    const res = await book("junior", ["J2", "J3"]);
+    assert.equal(res.status, 201, await res.clone().text());
+    const { trip } = await res.json();
+
+    const action = (await pendingOf("J2")).find((e) => e.kind === "ACTION" && e.label === "Local trip booked");
+    assert.ok(action);
+    const r1 = await rejectChange(action.id, senior, [channel]);
+    assert.equal(r1.ok, true, r1.error);
+    assert.deepEqual(r1.removedFromTrips, [`T-${trip.number}`]);
+    assert.equal((await getActiveTripsMap([ids.J2])).size, 0);
+    assert.equal((await getActiveTripsMap([ids.J3])).get(ids.J3)?.id, trip.id);
+    assert.equal(await tripStatus(trip.id), "BOOKED");
+    assert.equal((await getPickupPlansMap([ids.J2])).has(ids.J2), false, "the trip's date left with the trip");
+
+    const courier = (await pendingOf("J3")).find((e) => e.kind === "FIELD" && e.field === "courierPartner");
+    assert.ok(courier);
+    const r2 = await rejectChange(courier.id, senior, [channel]);
+    assert.equal(r2.ok, true, r2.error);
+    assert.equal(r2.reverted, true);
+    assert.notEqual((await db.consignmentOrder.findUnique({ where: { id: ids.J3 } }))!.courierPartner, "Local");
+    assert.equal((await getActiveTripsMap([ids.J3])).size, 0);
+    assert.equal(await tripStatus(trip.id), "CANCELLED");
   });
 });

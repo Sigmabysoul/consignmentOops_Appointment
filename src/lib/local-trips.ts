@@ -668,6 +668,72 @@ export async function bookTrip(user: SessionUser, input: BookTripInput): Promise
   return trip ? { ok: true, trip } : fail(500, "Trip was booked but could not be read back");
 }
 
+/* ───────────────────────── Senior rejection (R13) ───────────────────────── */
+
+/**
+ * BOOKED trips the order is actively on that were created by the booking at `bookedAt`. A junior's
+ * approval entries are written in the booking's own transaction, so their requestedAt (NOW()) equals
+ * the trip's createdAt (CURRENT_TIMESTAMP): that pins the trip to that booking, never a later one.
+ * The planner tables must exist.
+ */
+const BOOKED_TRIPS_OF_ORDER_SQL = `SELECT t."id", t."number", t."pickupDate" FROM "LocalTrip" t
+      WHERE t."status" = 'BOOKED'
+        AND t."createdAt" = $2::timestamptz
+        AND EXISTS (SELECT 1 FROM "LocalTripOrder" o WHERE o."tripId" = t."id" AND o."orderId" = $1 AND o."active")
+      ORDER BY t."id"`;
+
+export async function tripsBookedWith(
+  orderId: string,
+  bookedAt: string | Date,
+  client: any = db
+): Promise<Array<{ id: string; number: number }>> {
+  const rows: any[] = await client.$queryRawUnsafe(BOOKED_TRIPS_OF_ORDER_SQL, orderId, new Date(bookedAt));
+  return rows.map((r) => ({ id: r.id as string, number: Number(r.number) }));
+}
+
+/**
+ * Takes one order off the trip its (rejected) booking created, inside the caller's transaction
+ * `tx`: the order's links go inactive, its planned pickup date is cleared when it is still the
+ * trip's date (as a trip cancel does), and a trip left with no active order is CANCELLED.
+ * Courier and everything else stay as they are. Call ensureLocalPlannerTables() and
+ * ensurePickupPlanTables() before opening the transaction. Returns the trips it changed.
+ */
+export async function detachOrderFromTrip(
+  tx: any,
+  orderId: string,
+  reason: string,
+  opts: { bookedAt: string | Date; changedBy?: string | null }
+): Promise<Array<{ id: string; number: number; cancelled: boolean }>> {
+  const trips: any[] = await tx.$queryRawUnsafe(`${BOOKED_TRIPS_OF_ORDER_SQL} FOR UPDATE OF t`, orderId, new Date(opts.bookedAt));
+  const out: Array<{ id: string; number: number; cancelled: boolean }> = [];
+  for (const t of trips) {
+    await tx.$executeRawUnsafe(
+      `UPDATE "LocalTripOrder" SET "active" = false WHERE "tripId" = $1 AND "orderId" = $2 AND "active"`,
+      t.id, orderId
+    );
+    const left: any[] = await tx.$queryRawUnsafe(
+      `SELECT COUNT(*)::int AS "n" FROM "LocalTripOrder" WHERE "tripId" = $1 AND "active"`,
+      t.id
+    );
+    const cancelled = Number(left[0]?.n ?? 0) === 0;
+    await tx.$executeRawUnsafe(
+      `UPDATE "LocalTrip" SET "status" = CASE WHEN $2::boolean THEN 'CANCELLED' ELSE "status" END, "updatedAt" = CURRENT_TIMESTAMP
+        WHERE "id" = $1`,
+      t.id, cancelled
+    );
+    const plan: any[] = await tx.$queryRawUnsafe(
+      `SELECT "plannedPickupDate" FROM "LogisticsPickupPlan" WHERE "orderId" = $1`,
+      orderId
+    );
+    const current = plan[0]?.plannedPickupDate ? new Date(plan[0].plannedPickupDate).getTime() : null;
+    if (current !== null && t.pickupDate && current === new Date(t.pickupDate).getTime()) {
+      await applyPlannedPickupDate(tx, orderId, null, { reason, changedBy: opts.changedBy ?? null });
+    }
+    out.push({ id: t.id, number: Number(t.number), cancelled });
+  }
+  return out;
+}
+
 /** The PICKUP_PLAN approval entry, shaped like the pickup-plan route's. */
 function pickupPlanChange(before: Date | null, after: Date | null, label?: string): ChangeInput {
   return {
