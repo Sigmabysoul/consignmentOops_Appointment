@@ -169,7 +169,8 @@ export async function countLocalPlannerOrders(user: SessionUser): Promise<number
     let n = 0;
     for (const b of buckets.values()) n += b.rows.filter((r) => r.defaultSelected).length;
     return n;
-  } catch {
+  } catch (err) {
+    console.warn("[local-planner] count failed", err);
     return 0;
   }
 }

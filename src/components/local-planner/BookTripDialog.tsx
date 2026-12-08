@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { CalendarPlus, Loader2, X } from "lucide-react";
 import { useToast } from "@/components/ui/Toast";
 import type { BookingLoad } from "@/modules/local-planner";
+import { formatDateInputValue } from "@/lib/date-utils";
 import { apiError, formatRupees } from "./planner-ui";
 
 /** POST /api/local-planner/trips body (BookTripInput on the server). */
@@ -86,7 +87,14 @@ export function BookTripDialog({
             <label className="ui-label" htmlFor="local-trip-date">
               Pickup date (required)
             </label>
-            <input id="local-trip-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="ui-input" />
+            <input
+              id="local-trip-date"
+              type="date"
+              min={formatDateInputValue(new Date())}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="ui-input"
+            />
           </div>
 
           {vehicles.map((v, i) => (
@@ -117,7 +125,7 @@ export function BookTripDialog({
             <button type="button" onClick={onClose} disabled={busy} className="ui-btn-secondary">
               Cancel
             </button>
-            <button type="button" onClick={submit} disabled={busy || !date} className="ui-btn-primary">
+            <button type="button" onClick={submit} disabled={busy || !date || date < formatDateInputValue(new Date())} className="ui-btn-primary">
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CalendarPlus className="h-3.5 w-3.5" />}
               Book trip
             </button>

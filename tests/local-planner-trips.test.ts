@@ -13,6 +13,7 @@ import {
   isUniqueViolation,
   parseBookTripInput,
   parseVehiclePatch,
+  pastPickupDateError,
   unneededSplitError,
   type TripOrderInfo,
 } from "../src/lib/local-trips";
@@ -29,7 +30,7 @@ import { GET as ordersGet } from "../src/app/api/orders/route";
 describe("local planner trips: pure input checks", () => {
   const good = {
     stopKey: "addr:x",
-    pickupDate: "2026-12-10",
+    pickupDate: new Date(Date.now() + 2 * 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10),
     vehicles: [{ truckId: "t1", vehicleNo: " MH12AB1234 ", loads: [{ orderId: "a", boxes: null }] }],
   };
 
@@ -55,6 +56,19 @@ describe("local planner trips: pure input checks", () => {
     bad({ ...good, vehicles: [{ truckId: "t1", loads: [{ orderId: "a", boxes: 1.5 }] }] });
     bad({ ...good, vehicles: [{ truckId: "t1", loads: [{ orderId: "", boxes: null }] }] });
     bad({ ...good, vehicles: [{ truckId: "t1", vehicleNo: 5, loads: [{ orderId: "a", boxes: null }] }] });
+  });
+
+  it("a pickup date before today (IST) is refused; today and later pass", () => {
+    // 2026-12-08 00:30 IST = 2026-12-07 19:00 UTC: "today" is the 8th in India though UTC says the 7th.
+    const now = new Date("2026-12-07T19:00:00Z");
+    const body = (pickupDate: string) => ({ ...good, pickupDate });
+    const r = parseBookTripInput(body("2026-12-07"), now);
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.ok(r.error.includes("before today"), r.error);
+    assert.equal(parseBookTripInput(body("2026-12-08"), now).ok, true);
+    assert.equal(parseBookTripInput(body("2026-12-09"), now).ok, true);
+    assert.equal(pastPickupDateError(new Date("2026-12-07T18:30:00Z"), now), null); // 8 Dec 00:00 IST
+    assert.ok(pastPickupDateError(new Date("2026-12-07T18:29:59Z"), now));
   });
 
   it("parseBookTripInput: a split load needs boxGroups whose counts equal boxes", () => {

@@ -104,14 +104,22 @@ function optionalText(value: unknown, max: number, label: string): { ok: true; v
   return { ok: true, value: t || null };
 }
 
+/** A trip's pickup date may not be before today (IST). Returns the refusal, or null. Pure. */
+export function pastPickupDateError(date: Date, now: Date = new Date()): string | null {
+  return date.getTime() < istDayStart(now).getTime() ? "pickupDate can't be before today" : null;
+}
+
 /** Shape check of the POST body (400 on failure). Pure. */
-export function parseBookTripInput(body: unknown): { ok: true; input: BookTripInput } | { ok: false; error: string } {
+export function parseBookTripInput(body: unknown, now: Date = new Date()): { ok: true; input: BookTripInput } | { ok: false; error: string } {
   if (!body || typeof body !== "object") return { ok: false, error: "Body must be a JSON object" };
   const b = body as Record<string, unknown>;
   if (typeof b.stopKey !== "string" || !b.stopKey.trim()) return { ok: false, error: "stopKey is required" };
-  if (typeof b.pickupDate !== "string" || !parsePlannedPickupInput(b.pickupDate)) {
+  const pickup = typeof b.pickupDate === "string" ? parsePlannedPickupInput(b.pickupDate) : null;
+  if (typeof b.pickupDate !== "string" || !pickup) {
     return { ok: false, error: "pickupDate must be a valid date (YYYY-MM-DD)" };
   }
+  const past = pastPickupDateError(pickup, now);
+  if (past) return { ok: false, error: past };
   if (!Array.isArray(b.vehicles) || b.vehicles.length === 0) return { ok: false, error: "At least one vehicle is required" };
 
   const vehicles: BookTripInput["vehicles"] = [];
@@ -398,42 +406,39 @@ function scopeChannels(user: SessionUser): Set<string> {
   return new Set(channelsWith(user, "logistics.desk").flatMap((c) => getChannelAliases(c)));
 }
 
-/** Trips whose every order is on the user's platforms. Upcoming: BOOKED from today (IST); past: BOOKED before; cancelled. */
+/**
+ * Trips whose every order is on the user's platforms. Upcoming: BOOKED from today (IST); past:
+ * BOOKED before; cancelled. The platform scope is applied in SQL, before the LIMIT, so a page of
+ * other platforms' trips never hides older trips of the user's own.
+ */
 export async function listTrips(user: SessionUser, filter: TripListFilter): Promise<LocalTrip[]> {
   await ensureLocalPlannerTables();
+  const allowed = Array.from(scopeChannels(user));
+  if (!allowed.length) return [];
   const todayStart = istDayStart();
+  // Every order linked to the trip (active or not) must exist and be on one of the user's platforms.
+  const scope = `EXISTS (SELECT 1 FROM "LocalTripOrder" o WHERE o."tripId" = t."id")
+        AND NOT EXISTS (
+          SELECT 1 FROM "LocalTripOrder" o LEFT JOIN "ConsignmentOrder" c ON c."id" = o."orderId"
+           WHERE o."tripId" = t."id" AND (c."id" IS NULL OR c."channel" IS NULL OR NOT (c."channel" = ANY($1::text[])))
+        )`;
   let sql: string;
   let params: unknown[];
   if (filter === "cancelled") {
-    sql = `SELECT "id" FROM "LocalTrip" WHERE "status" = 'CANCELLED' ORDER BY "pickupDate" DESC, "number" DESC LIMIT 200`;
-    params = [];
+    sql = `SELECT t."id" FROM "LocalTrip" t WHERE t."status" = 'CANCELLED' AND ${scope}
+            ORDER BY t."pickupDate" DESC, t."number" DESC LIMIT 200`;
+    params = [allowed];
   } else if (filter === "past") {
-    sql = `SELECT "id" FROM "LocalTrip" WHERE "status" = 'BOOKED' AND "pickupDate" < $1 ORDER BY "pickupDate" DESC, "number" DESC LIMIT 200`;
-    params = [todayStart];
+    sql = `SELECT t."id" FROM "LocalTrip" t WHERE t."status" = 'BOOKED' AND t."pickupDate" < $2 AND ${scope}
+            ORDER BY t."pickupDate" DESC, t."number" DESC LIMIT 200`;
+    params = [allowed, todayStart];
   } else {
-    sql = `SELECT "id" FROM "LocalTrip" WHERE "status" = 'BOOKED' AND "pickupDate" >= $1 ORDER BY "pickupDate" ASC, "number" ASC LIMIT 200`;
-    params = [todayStart];
+    sql = `SELECT t."id" FROM "LocalTrip" t WHERE t."status" = 'BOOKED' AND t."pickupDate" >= $2 AND ${scope}
+            ORDER BY t."pickupDate" ASC, t."number" ASC LIMIT 200`;
+    params = [allowed, todayStart];
   }
   const rows: any[] = await db.$queryRawUnsafe(sql, ...params);
-  const ids = rows.map((r) => r.id as string);
-  if (!ids.length) return [];
-
-  // Scope: every order linked to the trip (active or not) must be on one of the user's platforms.
-  const links: any[] = await db.$queryRawUnsafe(
-    `SELECT DISTINCT "tripId", "orderId" FROM "LocalTripOrder" WHERE "tripId" = ANY($1::text[])`,
-    ids
-  );
-  const orders = await db.consignmentOrder.findMany({
-    where: { id: { in: Array.from(new Set(links.map((l) => l.orderId as string))) } },
-    select: { id: true, channel: true },
-  });
-  const allowed = scopeChannels(user);
-  const channelById = new Map(orders.map((o) => [o.id, o.channel]));
-  const visible = ids.filter((id) => {
-    const mine = links.filter((l) => l.tripId === id);
-    return mine.length > 0 && mine.every((l) => allowed.has(channelById.get(l.orderId) ?? "\u0000"));
-  });
-  return loadTrips(visible);
+  return loadTrips(rows.map((r) => r.id as string));
 }
 
 /* ───────────────────────── Writes ───────────────────────── */
@@ -462,6 +467,8 @@ export async function bookTrip(user: SessionUser, input: BookTripInput): Promise
   if (!user.isLogisticsAuthorized) return fail(403, "Forbidden: Access restricted");
   const date = parsePlannedPickupInput(input.pickupDate);
   if (!date) return fail(400, "pickupDate must be a valid date (YYYY-MM-DD)");
+  const past = pastPickupDateError(date);
+  if (past) return fail(400, past);
   await ensureLocalPlannerTables();
 
   const allOrderIds = Array.from(new Set(input.vehicles.flatMap((v) => v.loads.map((l) => l.orderId))));
@@ -779,6 +786,8 @@ async function loadTripForWrite(user: SessionUser, tripId: string) {
 export async function rescheduleTrip(user: SessionUser, tripId: string, pickupDate: string): Promise<TripResult> {
   const date = parsePlannedPickupInput(pickupDate);
   if (!date) return fail(400, "pickupDate must be a valid date (YYYY-MM-DD)");
+  const past = pastPickupDateError(date);
+  if (past) return fail(400, past);
   const loaded = await loadTripForWrite(user, tripId);
   if ("error" in loaded) return loaded.error!;
   const { number, orders } = loaded;

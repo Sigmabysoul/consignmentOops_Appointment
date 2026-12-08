@@ -118,6 +118,7 @@ export function TripsList({ refreshKey, onChanged }: { refreshKey: number; onCha
                       <>
                         <input
                           type="date"
+                          min={formatDateInputValue(new Date())}
                           value={rescheduling.date}
                           onChange={(e) => setRescheduling({ id: t.id, date: e.target.value })}
                           className="ui-input h-7 w-auto py-0.5 text-xs"
@@ -125,7 +126,7 @@ export function TripsList({ refreshKey, onChanged }: { refreshKey: number; onCha
                         />
                         <button
                           type="button"
-                          disabled={!rescheduling.date || busy === t.id}
+                          disabled={!rescheduling.date || rescheduling.date < formatDateInputValue(new Date()) || busy === t.id}
                           onClick={() => reschedule(t, rescheduling.date)}
                           className="ui-btn-primary ui-btn-sm"
                         >

@@ -4,6 +4,7 @@
  *   - no Local trip for an order live with Delhivery / Shiprocket (no double booking);
  *   - R13: a senior rejecting a junior's planner booking takes the order off that trip;
  *   - other screens can't move a trip order's date or courier behind the trip's back;
+ *   - an order on a platform the user can't see never shows up and can't be booked; no past dates.
  * Run: npx tsx --test tests/local-planner-gates.test.ts (with DATABASE_URL pointing at a test database).
  */
 import { describe, it, before, after } from "node:test";
@@ -18,7 +19,8 @@ import { getPickupPlansMap } from "../src/lib/pickup-plan";
 import { rejectChange } from "../src/lib/change-approvals";
 import { getStopPlan } from "../src/lib/local-planner-service";
 import { GET as planGet } from "../src/app/api/local-planner/plan/route";
-import { POST as tripsPost } from "../src/app/api/local-planner/trips/route";
+import { GET as tripsGet, POST as tripsPost } from "../src/app/api/local-planner/trips/route";
+import { PATCH as tripPatch } from "../src/app/api/local-planner/trips/[id]/route";
 import { POST as tripCancel } from "../src/app/api/local-planner/trips/[id]/cancel/route";
 import { GET as overviewGet } from "../src/app/api/local-planner/overview/route";
 import { PUT as pickupPlanPut } from "../src/app/api/orders/[id]/pickup-plan/route";
@@ -109,6 +111,8 @@ describe("local planner gates (needs Postgres)", () => {
     };
     for (const k of ["P1", "P2", "J1", "J2", "J3", "K1"]) await create(k);
     await create("DL", { customData: { delhivery: { lrn: `LR-${stamp}` } } });
+    // Same warehouse, but a platform no test user holds.
+    await create("HID", { channel: `LPGHIDE${stamp}` });
   });
 
   after(async () => {
@@ -287,5 +291,47 @@ describe("local planner gates (needs Postgres)", () => {
     }
     assert.equal((await db.consignmentOrder.findUnique({ where: { id: ids.K1 } }))!.courierPartner, "Local");
     assert.equal((await getActiveTripsMap([ids.K1])).get(ids.K1)?.id, trip.id);
+  });
+  it("7b. an order on a platform the user can't see is not in the overview or plan and can't be booked", async () => {
+    const body = await plan("booker");
+    assert.ok(!body.orders.some((o: any) => o.id === ids.HID));
+    assert.ok(!body.needsSizes.some((o: any) => o.id === ids.HID));
+    const ov = await overviewGet(new NextRequest("http://localhost:3001/api/local-planner/overview", { headers: auth("booker") }));
+    const stop = (await ov.json()).stops.find((s: any) => s.stopKey === stopKey);
+    assert.equal(stop.orderCount, body.orders.length + body.needsSizes.length);
+
+    const before = await tripCount();
+    const res = await book("booker", ["HID"]);
+    assert.ok(res.status === 403 || res.status === 409, `got ${res.status}`);
+    assert.equal(await tripCount(), before);
+    assert.equal((await getActiveTripsMap([ids.HID])).size, 0);
+  });
+
+  it("7c. booking or rescheduling to a date before today (IST) -> 400", async () => {
+    const yesterday = inDays(-1);
+    const res = await tripsPost(
+      new NextRequest(base, {
+        method: "POST",
+        headers: auth("booker"),
+        body: JSON.stringify({ stopKey, pickupDate: yesterday, vehicles: [{ truckId, loads: [{ orderId: ids.P1, boxes: null }] }] }),
+      })
+    );
+    assert.equal(res.status, 400);
+    const trip = (await getActiveTripsMap([ids.K1])).get(ids.K1)!;
+    const patch = await tripPatch(
+      new NextRequest(`${base}/${trip.id}`, { method: "PATCH", headers: auth("booker"), body: JSON.stringify({ pickupDate: yesterday }) }),
+      { params: Promise.resolve({ id: trip.id }) }
+    );
+    assert.equal(patch.status, 400);
+  });
+
+  it("7e. trips lists show the user's trips only, scoped in SQL", async () => {
+    const mine = await tripsGet(new NextRequest(`${base}?filter=upcoming`, { headers: auth("booker") }));
+    assert.equal(mine.status, 200);
+    const trip = (await getActiveTripsMap([ids.K1])).get(ids.K1)!;
+    assert.ok((await mine.json()).trips.some((t: any) => t.id === trip.id));
+    await makeUser("elsewhere", ["order.view", "logistics.desk", "courier.book"], [], [`LPGOTHER${stamp}`]);
+    const theirs = await tripsGet(new NextRequest(`${base}?filter=upcoming`, { headers: auth("elsewhere") }));
+    assert.ok(!(await theirs.json()).trips.some((t: any) => t.id === trip.id));
   });
 });

@@ -96,16 +96,22 @@ export default function LocalPlannerPage() {
             </div>
           )
         ) : stops.length === 0 ? (
-          <div className="ui-empty">
-            <Truck className="h-8 w-8 text-[#a3a3a3]" />
-            <div className="text-[15px] font-semibold text-[#2b2b2b]">No local warehouses chosen yet</div>
-            <p className="max-w-md">
-              Open Settings, mark the warehouse presets you pick up from locally, then add your trucks and their rates.
-            </p>
-            <button type="button" onClick={() => setSettingsOpen(true)} className="ui-btn-primary mt-2 px-4 py-2">
-              <Settings2 className="h-4 w-4" /> Open Settings
-            </button>
-          </div>
+          <>
+            <div className="ui-empty">
+              <Truck className="h-8 w-8 text-[#a3a3a3]" />
+              <div className="text-[15px] font-semibold text-[#2b2b2b]">No local warehouses chosen yet</div>
+              <p className="max-w-md">
+                Open Settings, mark the warehouse presets you pick up from locally, then add your trucks and their rates.
+              </p>
+              <button type="button" onClick={() => setSettingsOpen(true)} className="ui-btn-primary mt-2 px-4 py-2">
+                <Settings2 className="h-4 w-4" /> Open Settings
+              </button>
+            </div>
+            {/* Trips booked before the warehouses were unmarked stay reachable. */}
+            <div className="bg-[#fbfbfc] p-3">
+              <TripsList refreshKey={version} onChanged={changed} />
+            </div>
+          </>
         ) : (
           <div className="flex flex-col md:flex-row">
             <StopList stops={stops} selected={stopKey} onSelect={setStopKey} />
