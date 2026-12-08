@@ -42,6 +42,9 @@ const MAX_MULTISETS = 50_000;
  */
 const MAX_PACK_STEPS = 400_000;
 
+/** Thrown by `pack` when the step budget runs out; the only error the exact search swallows. */
+const BUDGET_EXHAUSTED: unique symbol = Symbol("pack step budget exhausted");
+
 interface Item {
   load: Load;
   w: number;
@@ -100,7 +103,7 @@ function comparePlans(a: StopPlan, b: StopPlan): number {
 
 /**
  * Exact feasibility of packing `items` (sorted largest first) into one bin per entry of
- * `typeSeq`, every bin non-empty. Returns the bins or null; throws "budget" past the step cap.
+ * `typeSeq`, every bin non-empty. Returns the bins or null; throws BUDGET_EXHAUSTED past the step cap.
  *
  * Pruning keeps it exact: identical bins (same truck type, same fill) are tried once; a run of
  * equal-size items fills bins in non-decreasing order; failed states are remembered; and space
@@ -145,7 +148,7 @@ function pack(
     let key = `${i}|${start}`;
     for (const b of bins) key += `|${Math.round(b.used * 1e7)}`;
     if (failed.has(key)) return false;
-    if (++budget.steps > MAX_PACK_STEPS) throw new Error("budget");
+    if (++budget.steps > MAX_PACK_STEPS) throw BUDGET_EXHAUSTED;
 
     for (let j = start; j < m; j++) {
       const b = bins[j];
@@ -289,7 +292,8 @@ function exactSearch(
       let bins: Bin[] | null;
       try {
         bins = pack(items, node.seq, trucks, tol, budget);
-      } catch {
+      } catch (err) {
+        if (err !== BUDGET_EXHAUSTED) throw err;
         break;
       }
       if (bins) found.push(toPlan(bins, "exact", tol));
