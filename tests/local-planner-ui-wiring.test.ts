@@ -39,6 +39,22 @@ describe("Local planner page and components", () => {
     const card = src + (fs.existsSync(path.join(__dirname, "../src/components/local-planner/VehicleCard.tsx")) ? read("src/components/local-planner/VehicleCard.tsx") : "");
     assert.ok(card.includes("Tight: overload / use cabin"));
   });
+  test("a failed re-plan rolls the ticks back and keeps Book disabled", () => {
+    const src = read("src/components/local-planner/StopPlanPanel.tsx");
+    const canBook = src.match(/const canBook = ([^;]+);/);
+    assert.ok(canBook, "canBook is defined");
+    assert.match(canBook![1], /!planFailed/);
+    assert.match(canBook![1], /check\.ok/);
+    assert.match(src, /disabled=\{!canBook\}/);
+    const onError = src.slice(src.indexOf("} catch (err: any) {"), src.indexOf("} finally {"));
+    assert.match(onError, /setSelected\(planned\.current\)/);
+    assert.match(onError, /setPlanFailed\(true\)/);
+    assert.match(onError, /setError\(/);
+  });
+  test("manual edits warn that changing the ticks replaces them", () => {
+    const src = read("src/components/local-planner/StopPlanPanel.tsx");
+    assert.ok(src.includes("Changing the ticked orders replaces your manual changes with a fresh plan."));
+  });
   test("booking sends loads built by toBookingLoads", () => {
     const src = read("src/components/local-planner/StopPlanPanel.tsx") + read("src/components/local-planner/BookTripDialog.tsx");
     assert.ok(src.includes("toBookingLoads"));

@@ -48,6 +48,10 @@ export function StopPlanPanel({
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<DraftVehicle[]>([]);
   const [booking, setBooking] = useState(false);
+  /** The last re-plan failed: the plan shown is for the last good selection, and Book stays disabled. */
+  const [planFailed, setPlanFailed] = useState(false);
+  /** The order set the shown plan was made for (rolled back to when a re-plan fails). */
+  const planned = useRef<Set<string> | null>(null);
   const seq = useRef(0);
 
   const load = useCallback(
@@ -62,11 +66,18 @@ export function StopPlanPanel({
         if (!res.ok) throw new Error(await apiError(res, "Could not plan this stop"));
         const next: StopPlanResponse = await res.json();
         if (mine !== seq.current) return;
+        const sel = ids ?? new Set(next.orders.filter((o) => o.defaultSelected).map((o) => o.id));
+        planned.current = sel;
         setData(next);
         setDraft(draftFrom(next.plan.best));
-        if (!ids) setSelected(new Set(next.orders.filter((o) => o.defaultSelected).map((o) => o.id)));
+        setSelected(sel);
+        setPlanFailed(false);
       } catch (err: any) {
-        if (mine === seq.current) setError(err.message || "Could not plan this stop");
+        if (mine !== seq.current) return;
+        // Never leave the old plan bookable under a new selection: put the ticks back and block Book.
+        setSelected(planned.current);
+        setPlanFailed(true);
+        setError(`${err.message || "Could not plan this stop"}. The ticks are back to the last plan; try again.`);
       } finally {
         if (mine === seq.current) setLoading(false);
       }
@@ -78,6 +89,8 @@ export function StopPlanPanel({
     setData(null);
     setSelected(null);
     setDraft([]);
+    setPlanFailed(false);
+    planned.current = null;
     load(null);
   }, [load]);
 
@@ -121,7 +134,7 @@ export function StopPlanPanel({
   const totalCost = check.vehicles.reduce((s, v) => s + (v.loads.length ? v.ratePerTrip : 0), 0);
   const best = data?.plan.best ?? null;
   const edited = JSON.stringify(draft) !== JSON.stringify(draftFrom(best));
-  const canBook = check.ok && used.length > 0 && !loading;
+  const canBook = check.ok && used.length > 0 && !loading && !planFailed;
 
   const setTruck = (i: number, truckId: string) => setDraft((d) => d.map((v, j) => (j === i ? { ...v, truckId } : v)));
   const moveOrder = (from: number, orderId: string, to: number) =>
@@ -173,6 +186,9 @@ export function StopPlanPanel({
           {loading && <Loader2 className="h-4 w-4 animate-spin text-[#737373]" />}
         </div>
         {data.stop.address && <p className="ui-muted px-4 pt-2">{data.stop.address}</p>}
+        {edited && (
+          <p className="px-4 pt-2 text-xs font-medium text-amber-700">Changing the ticked orders replaces your manual changes with a fresh plan.</p>
+        )}
         <div className="overflow-x-auto">
           <table className="ui-table">
             <thead>
