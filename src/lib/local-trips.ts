@@ -84,6 +84,11 @@ export interface LocalTrip {
 export type TripResult = { ok: true; trip: LocalTrip } | { ok: false; status: number; error: string };
 export type TripListFilter = "upcoming" | "past" | "cancelled";
 
+/** errorType of a refusal from another screen because the order is on an active local trip. */
+export const ON_LOCAL_TRIP = "ON_LOCAL_TRIP";
+/** Refusal text for that case. Pure. */
+export const onLocalTripMessage = (tripNumber: number) => `On local trip T-${tripNumber}: reschedule or cancel it in the Local planner`;
+
 const VEHICLE_NO_MAX = 30;
 const DRIVER_PHONE_MAX = 40;
 

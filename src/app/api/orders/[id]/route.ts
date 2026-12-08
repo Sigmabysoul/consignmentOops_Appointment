@@ -9,7 +9,9 @@ import {
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { toClientOrder } from "@/lib/order-redaction";
-import { resolveCourierForChannel, isSameCourier } from "@/lib/courier-defaults";
+import { resolveCourierForChannel, isSameCourier, LOCAL_COURIER_NAME } from "@/lib/courier-defaults";
+import { getActiveTripsMap, ON_LOCAL_TRIP, onLocalTripMessage } from "@/lib/local-trips";
+import { ensureLocalPlannerTables } from "@/lib/local-planner-storage";
 import { parseOptionalNumber, roundTo2 } from "@/lib/number-input";
 import { db } from "@/lib/db";
 import { parseDateInput, isSameIstDay, istDayStart } from "@/lib/date-utils";
@@ -181,6 +183,9 @@ export async function PATCH(
       auditLogs: { orderBy: { timestamp: "desc" as const }, take: 20 },
     };
 
+    // A courier change may need the local trip check below; its tables are created outside the transaction.
+    if (body.courierPartner !== undefined) await ensureLocalPlannerTables();
+
     // Everything that depends on the stored order runs on a locked, freshly read row, so a
     // concurrent main-app / Delhivery / Shiprocket write is neither overwritten nor raced.
     const outcome = await db.$transaction(async (tx) => {
@@ -221,6 +226,13 @@ export async function PATCH(
           });
         }
         canonicalCourier = resolved.courier;
+        // Moving an order on a local trip away from Local would leave the trip carrying it.
+        if (!isSameCourier(canonicalCourier, LOCAL_COURIER_NAME)) {
+          const trip = (await getActiveTripsMap([id], tx)).get(id);
+          if (trip) {
+            throw new PatchRefusal(409, { error: onLocalTripMessage(trip.number), errorType: ON_LOCAL_TRIP, code: ON_LOCAL_TRIP });
+          }
+        }
       }
 
       const dataToUpdate: Record<string, any> = {};

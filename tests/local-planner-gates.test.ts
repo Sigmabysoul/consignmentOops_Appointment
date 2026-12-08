@@ -3,6 +3,7 @@
  *   - "Book couriers" (courier.book) per platform, like PUT /api/orders/[id]/pickup-plan;
  *   - no Local trip for an order live with Delhivery / Shiprocket (no double booking);
  *   - R13: a senior rejecting a junior's planner booking takes the order off that trip;
+ *   - other screens can't move a trip order's date or courier behind the trip's back;
  * Run: npx tsx --test tests/local-planner-gates.test.ts (with DATABASE_URL pointing at a test database).
  */
 import { describe, it, before, after } from "node:test";
@@ -20,6 +21,9 @@ import { GET as planGet } from "../src/app/api/local-planner/plan/route";
 import { POST as tripsPost } from "../src/app/api/local-planner/trips/route";
 import { POST as tripCancel } from "../src/app/api/local-planner/trips/[id]/cancel/route";
 import { GET as overviewGet } from "../src/app/api/local-planner/overview/route";
+import { PUT as pickupPlanPut } from "../src/app/api/orders/[id]/pickup-plan/route";
+import { PATCH as orderPatch } from "../src/app/api/orders/[id]/route";
+import { getSelectableCouriersForChannel, isLocalCourier } from "../src/lib/courier-defaults";
 
 describe("local planner gates (needs Postgres)", () => {
   const stamp = Date.now();
@@ -103,7 +107,7 @@ describe("local planner gates (needs Postgres)", () => {
       ids[k] = o.id;
       orderIds.push(o.id);
     };
-    for (const k of ["P1", "P2", "J1", "J2", "J3"]) await create(k);
+    for (const k of ["P1", "P2", "J1", "J2", "J3", "K1"]) await create(k);
     await create("DL", { customData: { delhivery: { lrn: `LR-${stamp}` } } });
   });
 
@@ -244,5 +248,44 @@ describe("local planner gates (needs Postgres)", () => {
     assert.notEqual((await db.consignmentOrder.findUnique({ where: { id: ids.J3 } }))!.courierPartner, "Local");
     assert.equal((await getActiveTripsMap([ids.J3])).size, 0);
     assert.equal(await tripStatus(trip.id), "CANCELLED");
+  });
+  it("4. an order on a trip: pickup-plan PUT and a courier change away from Local -> 409 ON_LOCAL_TRIP", async () => {
+    const res = await book("booker", ["K1"]);
+    assert.equal(res.status, 201, await res.clone().text());
+    const { trip } = await res.json();
+    const want = `On local trip T-${trip.number}: reschedule or cancel it in the Local planner`;
+    const planBefore = (await getPickupPlansMap([ids.K1])).get(ids.K1)?.plannedPickupDate;
+
+    const put = await pickupPlanPut(
+      new NextRequest(`http://localhost:3001/api/orders/${ids.K1}/pickup-plan`, {
+        method: "PUT",
+        headers: auth("booker"),
+        body: JSON.stringify({ plannedPickupDate: inDays(5) }),
+      }),
+      { params: Promise.resolve({ id: ids.K1 }) }
+    );
+    assert.equal(put.status, 409);
+    const putBody = await put.json();
+    assert.equal(putBody.errorType, "ON_LOCAL_TRIP");
+    assert.equal(putBody.error, want);
+    assert.equal((await getPickupPlansMap([ids.K1])).get(ids.K1)?.plannedPickupDate, planBefore);
+
+    const other = getSelectableCouriersForChannel(channel).find((c) => !isLocalCourier(c));
+    for (const courierPartner of [other, null].filter((c) => c !== undefined)) {
+      const patch = await orderPatch(
+        new NextRequest(`http://localhost:3001/api/orders/${ids.K1}`, {
+          method: "PATCH",
+          headers: auth("booker"),
+          body: JSON.stringify({ courierPartner }),
+        }),
+        { params: Promise.resolve({ id: ids.K1 }) }
+      );
+      assert.equal(patch.status, 409, `courier -> ${courierPartner}`);
+      const body = await patch.json();
+      assert.equal(body.errorType, "ON_LOCAL_TRIP");
+      assert.equal(body.error, want);
+    }
+    assert.equal((await db.consignmentOrder.findUnique({ where: { id: ids.K1 } }))!.courierPartner, "Local");
+    assert.equal((await getActiveTripsMap([ids.K1])).get(ids.K1)?.id, trip.id);
   });
 });

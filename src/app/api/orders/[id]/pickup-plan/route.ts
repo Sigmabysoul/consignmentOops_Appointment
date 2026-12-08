@@ -6,6 +6,7 @@ import { hasInTransitMarker, isClosedOrder, isVisibleInAppointmentApp } from "@/
 import { getPickupPlansMap, parsePlannedPickupInput, setPlannedPickupDate } from "@/lib/pickup-plan";
 import { isJuniorLogistics } from "@/lib/permissions";
 import { recordJuniorChanges } from "@/lib/change-approvals";
+import { getActiveTripsMap, ON_LOCAL_TRIP, onLocalTripMessage } from "@/lib/local-trips";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,11 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
     if (!canBookCourier(user, order.channel)) {
       return NextResponse.json({ error: FORBIDDEN_PLATFORM }, { status: 403 });
+    }
+    // An order on a local trip keeps the trip's date: it is moved or cleared in the Local planner.
+    const trip = (await getActiveTripsMap([id])).get(id);
+    if (trip) {
+      return NextResponse.json({ error: onLocalTripMessage(trip.number), errorType: ON_LOCAL_TRIP, code: ON_LOCAL_TRIP }, { status: 409 });
     }
     if (hasInTransitMarker(order) || isClosedOrder(order)) {
       return NextResponse.json(
