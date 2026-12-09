@@ -12,6 +12,10 @@ export interface TruckOption {
   name: string;
   capacityCbm: number;
   ratePerTrip: number;
+  /** From the truck preset: pre-fills the trip's vehicle no. (and so the local Master AWB). */
+  truckNumber?: string | null;
+  /** From the truck preset: pre-fills the trip's driver phone. */
+  driverContact?: string | null;
 }
 
 export interface PlannerOrderInput {

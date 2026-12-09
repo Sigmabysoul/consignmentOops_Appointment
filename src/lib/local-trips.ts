@@ -23,7 +23,7 @@ import { ensureChangeApprovalTable, recordJuniorChanges, type ChangeInput } from
 import { LOCAL_COURIER_NAME, isSameCourier } from "./courier-defaults";
 import { hasInTransitMarker, isClosedOrder } from "./order-filters";
 import { localTripRefusal } from "./courier-booking-guards";
-import { istDayStart } from "./date-utils";
+import { formatDateInputValue, istDayStart } from "./date-utils";
 import {
   loadWithBuffer,
   usableCapacity,
@@ -602,7 +602,9 @@ export async function bookTrip(user: SessionUser, input: BookTripInput): Promise
           await tx.$executeRawUnsafe(
             `INSERT INTO "LocalTripVehicle" ("id", "tripId", "truckId", "truckName", "capacityCbm", "ratePerTrip", "vehicleNo", "driverPhone")
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-            vehicleId, tripId, t.truckId, t.name, t.capacityCbm, t.ratePerTrip, v.vehicleNo ?? null, v.driverPhone ?? null
+            vehicleId, tripId, t.truckId, t.name, t.capacityCbm, t.ratePerTrip,
+            v.vehicleNo ?? t.truckNumber ?? null,
+            v.driverPhone ?? t.driverContact ?? null
           );
           // The stored box makeup is the one validated above, so the warehouse loads exactly that.
           for (const l of built.loads[i]) {
@@ -662,6 +664,9 @@ export async function bookTrip(user: SessionUser, input: BookTripInput): Promise
             await recordJuniorChanges(user, ref, changes, tx);
           }
         }
+
+        // Master AWB = pickup date + truck number, for every order on the trip
+        await syncTripMasterAwbs(tx, tripId, { user, tripNumber: n });
       },
       { timeout: 30_000 }
     );
@@ -723,6 +728,35 @@ export async function detachOrderFromTrip(
       `UPDATE "LocalTripOrder" SET "active" = false WHERE "tripId" = $1 AND "orderId" = $2 AND "active"`,
       t.id, orderId
     );
+    // The Master AWB this trip wrote leaves with the order (a typed-in AWB stays)
+    const auto: any[] = await tx.$queryRawUnsafe(
+      `SELECT "autoAwb" FROM "LocalTripOrder" WHERE "tripId" = $1 AND "orderId" = $2 AND "autoAwb" IS NOT NULL LIMIT 1`,
+      t.id, orderId
+    );
+    const autoAwb: string | null = auto[0]?.autoAwb ?? null;
+    if (autoAwb) {
+      const cleared: any[] = await tx.$queryRawUnsafe(
+        `UPDATE "ConsignmentOrder" SET "trackingId" = NULL, "updatedAt" = NOW()
+          WHERE "id" = $1 AND "trackingId" = $2 RETURNING "channel", "roPoNumber"`,
+        orderId, autoAwb
+      );
+      if (cleared[0]) {
+        await tx.auditLog.create({
+          data: {
+            orderId,
+            userId: null,
+            userName: opts.changedBy ?? "System",
+            userRole: null,
+            action: "UPDATE",
+            fieldChanged: "trackingId",
+            oldValue: autoAwb,
+            newValue: "(none)",
+            metadata: { app: "Appointment Management", channel: cleared[0].channel, roPoNumber: cleared[0].roPoNumber, source: reason, trip: `T-${Number(t.number)}` },
+          },
+        });
+      }
+      await tx.$executeRawUnsafe(`UPDATE "LocalTripOrder" SET "autoAwb" = NULL WHERE "tripId" = $1 AND "orderId" = $2`, t.id, orderId);
+    }
     const left: any[] = await tx.$queryRawUnsafe(
       `SELECT COUNT(*)::int AS "n" FROM "LocalTripOrder" WHERE "tripId" = $1 AND "active"`,
       t.id
@@ -744,6 +778,106 @@ export async function detachOrderFromTrip(
     out.push({ id: t.id, number: Number(t.number), cancelled });
   }
   return out;
+}
+
+/* ───────────────────────── Local Master AWB ───────────────────────── */
+
+/**
+ * A local trip's Master AWB: the pickup date (DDMMYYYY, IST) followed by the truck number with
+ * spaces / dashes removed, e.g. 09 Dec 2026 + "KA 01 AB 1234" → "09122026KA01AB1234".
+ * null when the vehicle has no number yet. Pure.
+ */
+export function localMasterAwb(pickupDate: Date | string | null | undefined, vehicleNo: string | null | undefined): string | null {
+  const truck = String(vehicleNo ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const ymd = pickupDate ? formatDateInputValue(pickupDate) : "";
+  if (!truck || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const [y, m, d] = ymd.split("-");
+  return `${d}${m}${y}${truck}`;
+}
+
+/**
+ * Keeps the Master AWB (trackingId) of every order on a trip equal to date + truck number:
+ * after booking, a reschedule, a vehicle-number edit, a cancel or an order leaving the trip.
+ * It only ever replaces an empty AWB or the one this trip wrote before ("autoAwb"), never one
+ * someone typed in. Same-RO sibling rows follow, like the courier does. Audited; a junior's change
+ * goes to Approvals (a rejection puts the old AWB back). Runs inside the caller's transaction.
+ */
+async function syncTripMasterAwbs(
+  tx: any,
+  tripId: string,
+  ctx: { user: SessionUser; tripNumber: number; onlyOrderId?: string }
+): Promise<void> {
+  const rows: any[] = await tx.$queryRawUnsafe(
+    `SELECT o."id" AS "linkId", o."orderId", o."autoAwb", o."active", v."vehicleNo", t."pickupDate", t."status"
+       FROM "LocalTripOrder" o
+       JOIN "LocalTripVehicle" v ON v."id" = o."vehicleId"
+       JOIN "LocalTrip" t ON t."id" = o."tripId"
+      WHERE o."tripId" = $1 AND ($2::text IS NULL OR o."orderId" = $2)
+      ORDER BY o."orderId", v."id"`,
+    tripId,
+    ctx.onlyOrderId ?? null
+  );
+  const byOrder = new Map<string, any[]>();
+  for (const r of rows) byOrder.set(r.orderId, [...(byOrder.get(r.orderId) ?? []), r]);
+
+  const by = actorName(ctx.user);
+  const junior = isJuniorLogistics(ctx.user);
+  for (const [orderId, links] of byOrder) {
+    const live = links.filter((l) => l.active && l.status === "BOOKED");
+    // A split order on several vehicles takes the first vehicle that has a number
+    const target = live.length ? localMasterAwb(live[0].pickupDate, live.find((l) => l.vehicleNo)?.vehicleNo) : null;
+    const previous: string | null = links.find((l) => l.autoAwb)?.autoAwb ?? null;
+    if (!live.length && !previous) continue; // left the trip and never got an AWB from it
+
+    const orderRows: any[] = await tx.$queryRawUnsafe(
+      `SELECT "id", "channel", "roPoNumber", "trackingId" FROM "ConsignmentOrder" WHERE "id" = $1`,
+      orderId
+    );
+    const o = orderRows[0];
+    if (!o) continue;
+    const current = String(o.trackingId ?? "").trim();
+    const ours = !current || (previous !== null && current === previous);
+
+    if (ours && current !== (target ?? "")) {
+      const value = target;
+      await tx.$executeRawUnsafe(`UPDATE "ConsignmentOrder" SET "trackingId" = $2, "updatedAt" = NOW() WHERE "id" = $1`, orderId, value);
+      // Same-RO sibling rows (split rows of one RO) follow when they hold nothing or this trip's AWB
+      await tx.$executeRawUnsafe(
+        `UPDATE "ConsignmentOrder" SET "trackingId" = $4, "updatedAt" = NOW()
+          WHERE "id" <> $1 AND "channel" = $2 AND "roPoNumber" = $3
+            AND COALESCE("isDeleted", false) = false AND COALESCE("isArchived", false) = false
+            AND (COALESCE(TRIM("trackingId"), '') = '' OR "trackingId" = $5)`,
+        orderId, o.channel, o.roPoNumber, value, previous ?? current
+      );
+      await tx.auditLog.create({
+        data: {
+          orderId,
+          userId: ctx.user.id,
+          userName: by,
+          userRole: null,
+          action: "UPDATE",
+          fieldChanged: "trackingId",
+          oldValue: current || "(none)",
+          newValue: value || "(none)",
+          metadata: { app: "Appointment Management", channel: o.channel, roPoNumber: o.roPoNumber, source: "Local planner (date + truck number)", trip: `T-${ctx.tripNumber}` },
+        },
+      });
+      if (junior) {
+        await recordJuniorChanges(
+          ctx.user,
+          { id: orderId, channel: o.channel, roPoNumber: o.roPoNumber },
+          [{ kind: "FIELD", field: "trackingId", label: "Master AWB (local trip)", oldValue: current || null, newValue: value }],
+          tx
+        );
+      }
+    }
+    // Remember what this trip wrote (null once it no longer owns the AWB)
+    const owned = ours ? target : null;
+    await tx.$executeRawUnsafe(
+      `UPDATE "LocalTripOrder" SET "autoAwb" = $3 WHERE "tripId" = $1 AND "orderId" = $2`,
+      tripId, orderId, owned
+    );
+  }
 }
 
 /** The PICKUP_PLAN approval entry, shaped like the pickup-plan route's. */
@@ -816,6 +950,8 @@ export async function rescheduleTrip(user: SessionUser, tripId: string, pickupDa
             await recordJuniorChanges(user, o, [pickupPlanChange(plan.previous, date)], tx);
           }
         }
+        // The date is part of the Master AWB
+        await syncTripMasterAwbs(tx, tripId, { user, tripNumber: number });
       },
       { timeout: 30_000 }
     );
@@ -835,7 +971,10 @@ export async function updateTripVehicle(
 ): Promise<TripResult> {
   const loaded = await loadTripForWrite(user, tripId);
   if ("error" in loaded) return loaded.error!;
-  const n: number = await db.$executeRawUnsafe(
+  const junior = isJuniorLogistics(user);
+  if (junior) await ensureChangeApprovalTable();
+  const n: number = await db.$transaction(async (tx: any) => {
+   const changed: number = await tx.$executeRawUnsafe(
     `UPDATE "LocalTripVehicle"
         SET "vehicleNo" = CASE WHEN $3::boolean THEN $4::text ELSE "vehicleNo" END,
             "driverPhone" = CASE WHEN $5::boolean THEN $6::text ELSE "driverPhone" END
@@ -846,7 +985,11 @@ export async function updateTripVehicle(
     patch.vehicleNo ?? null,
     patch.driverPhone !== undefined,
     patch.driverPhone ?? null
-  );
+   );
+   // A new vehicle number gives the orders on the trip a new Master AWB
+   if (changed && patch.vehicleNo !== undefined) await syncTripMasterAwbs(tx, tripId, { user, tripNumber: loaded.number });
+   return changed;
+  }, { timeout: 30_000 });
   if (!n) return fail(404, "Vehicle not found on this trip");
   await db.$executeRawUnsafe(`UPDATE "LocalTrip" SET "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`, tripId);
   const trip = await loadTrip(tripId);
@@ -886,6 +1029,8 @@ export async function cancelTrip(user: SessionUser, tripId: string): Promise<Tri
             await recordJuniorChanges(user, o, changes, tx);
           }
         }
+        // The AWB this trip wrote goes away with it (a typed-in AWB stays)
+        await syncTripMasterAwbs(tx, tripId, { user, tripNumber: number });
       },
       { timeout: 30_000 }
     );

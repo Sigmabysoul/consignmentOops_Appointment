@@ -50,6 +50,12 @@ export interface NavItem {
 
 export const CONSIGNMENT_APP_URL = "https://consignmentops.averretail.com/";
 
+/** Opens the order in the main Consignment app, already typed into its search bar and searched. */
+export function consignmentOrderUrl(roPoNumber: string | null | undefined): string {
+  const ro = String(roPoNumber ?? "").trim();
+  return ro ? `${CONSIGNMENT_APP_URL}?search=${encodeURIComponent(ro)}` : CONSIGNMENT_APP_URL;
+}
+
 export const NAV: NavItem[] = [
   { key: "dashboard", label: "Dashboard", icon: "home", target: { view: "dashboard" }, hint: "Overview of every open order and what needs doing today" },
   {

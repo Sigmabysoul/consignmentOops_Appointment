@@ -372,6 +372,8 @@ export function StopPlanPanel({
           stopLabel={data.stop.label}
           vehicles={used.map((v) => ({
             truckName: trucksById.get(v.truckId)?.name ?? "Truck",
+            truckNumber: trucksById.get(v.truckId)?.truckNumber ?? "",
+            driverContact: trucksById.get(v.truckId)?.driverContact ?? "",
             orders: Array.from(new Set(v.loads.map((l) => roOf(l.orderId)))),
           }))}
           totalCost={totalCost}

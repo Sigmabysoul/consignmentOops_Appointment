@@ -36,6 +36,7 @@ import { OmWhatsAppBookingModal } from "@/components/booking/OmWhatsAppBookingMo
 import { ShipmentInfoPopup } from "@/components/booking/ShipmentInfoPopup";
 import { lrNumberOf } from "@/lib/lr-number";
 import { isAmazonChannel, isFlipkartFbfOrFksb, getSelectableCouriersForChannel, courierOptionLabel } from "@/lib/courier-defaults";
+import { consignmentOrderUrl } from "@/components/shell/nav-config";
 
 interface BookingViewProps {
   orders: AppointmentOrder[];
@@ -423,7 +424,7 @@ export function BookingView({
 
                             {/* Direct link to open in Main Consignment App */}
                             <a
-                              href={`https://consignmentops.averretail.com/?search=${encodeURIComponent(order.roPoNumber)}`}
+                              href={consignmentOrderUrl(order.roPoNumber)}
                               target="_blank"
                               rel="noopener noreferrer"
                               title="Open this consignment in the Main Consignment App"

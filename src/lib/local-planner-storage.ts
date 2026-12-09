@@ -13,6 +13,10 @@ export interface PlannerTruck {
   capacityCbm: number;
   isActive: boolean;
   sortOrder: number;
+  /** Registration number, e.g. KA01AB1234: pre-fills the trip's vehicle no. and builds local Master AWBs. */
+  truckNumber: string | null;
+  /** The driver's contact number on the contract: pre-fills the trip's driver phone. */
+  driverContact: string | null;
 }
 export interface PlannerSettings {
   localPresetIds: string[];
@@ -31,7 +35,15 @@ export interface PlannerConfig {
 }
 export interface PlannerConfigInput {
   settings?: Partial<PlannerSettings>;
-  trucks?: Array<{ id?: string; name: string; capacityCbm: number; isActive?: boolean; sortOrder?: number }>;
+  trucks?: Array<{
+    id?: string;
+    name: string;
+    capacityCbm: number;
+    isActive?: boolean;
+    sortOrder?: number;
+    truckNumber?: string | null;
+    driverContact?: string | null;
+  }>;
   rates?: StopRate[];
 }
 
@@ -111,6 +123,12 @@ const DDL: string[] = [
       "active" BOOLEAN NOT NULL DEFAULT true,
       CONSTRAINT "LocalTripOrder_pkey" PRIMARY KEY ("id")
     )`,
+  // Truck preset details (added later: ADD COLUMN IF NOT EXISTS keeps existing installs working)
+  `ALTER TABLE "LocalPlannerTruck" ADD COLUMN IF NOT EXISTS "truckNumber" TEXT`,
+  `ALTER TABLE "LocalPlannerTruck" ADD COLUMN IF NOT EXISTS "driverContact" TEXT`,
+  // The Master AWB the trip wrote on the order (date + truck number), so a later reschedule / truck
+  // change / cancel updates only that value and never an AWB someone typed in.
+  `ALTER TABLE "LocalTripOrder" ADD COLUMN IF NOT EXISTS "autoAwb" TEXT`,
   `CREATE INDEX IF NOT EXISTS "LocalTripVehicle_tripId_idx" ON "LocalTripVehicle" ("tripId")`,
   `CREATE INDEX IF NOT EXISTS "LocalTripOrder_tripId_idx" ON "LocalTripOrder" ("tripId")`,
   `CREATE INDEX IF NOT EXISTS "LocalTripOrder_orderId_idx" ON "LocalTripOrder" ("orderId")`,
@@ -168,6 +186,12 @@ export function validatePlannerInput(input: PlannerConfigInput): void {
     if (typeof t.capacityCbm !== "number" || !Number.isFinite(t.capacityCbm) || t.capacityCbm <= 0 || t.capacityCbm > 200) {
       throw new PlannerValidationError("Truck capacity must be above 0 and at most 200 CBM");
     }
+    if (t.truckNumber != null && (typeof t.truckNumber !== "string" || t.truckNumber.trim().length > 20)) {
+      throw new PlannerValidationError("Truck number must be at most 20 characters");
+    }
+    if (t.driverContact != null && (typeof t.driverContact !== "string" || t.driverContact.trim().length > 40)) {
+      throw new PlannerValidationError("Driver contact number must be at most 40 characters");
+    }
   }
   for (const r of input.rates ?? []) {
     if (!r || typeof r.stopKey !== "string" || !r.stopKey || typeof r.truckId !== "string" || !r.truckId) {
@@ -177,6 +201,12 @@ export function validatePlannerInput(input: PlannerConfigInput): void {
       throw new PlannerValidationError("Rate per trip cannot be negative");
     }
   }
+}
+
+/** Trimmed text, or null when empty / missing. */
+function cleanText(v: string | null | undefined): string | null {
+  const t = typeof v === "string" ? v.trim() : "";
+  return t ? t : null;
 }
 
 export async function getPlannerConfig(client: any = db): Promise<PlannerConfig> {
@@ -195,7 +225,7 @@ export async function getPlannerConfig(client: any = db): Promise<PlannerConfig>
     : { localPresetIds: [], loadBufferPct: DEFAULT_TOLERANCES.loadBufferPct, overloadPct: DEFAULT_TOLERANCES.overloadPct };
 
   const truckRows: any[] = await client.$queryRawUnsafe(
-    `SELECT "id", "name", "capacityCbm", "isActive", "sortOrder" FROM "LocalPlannerTruck" ORDER BY "sortOrder" ASC, "name" ASC`
+    `SELECT "id", "name", "capacityCbm", "isActive", "sortOrder", "truckNumber", "driverContact" FROM "LocalPlannerTruck" ORDER BY "sortOrder" ASC, "name" ASC`
   );
   const trucks: PlannerTruck[] = truckRows.map((t) => ({
     id: t.id,
@@ -203,6 +233,8 @@ export async function getPlannerConfig(client: any = db): Promise<PlannerConfig>
     capacityCbm: Number(t.capacityCbm),
     isActive: !!t.isActive,
     sortOrder: Number(t.sortOrder),
+    truckNumber: t.truckNumber || null,
+    driverContact: t.driverContact || null,
   }));
   const rateRows: any[] = await client.$queryRawUnsafe(
     `SELECT r."stopKey", r."truckId", r."ratePerTrip"
@@ -242,22 +274,32 @@ export async function savePlannerConfig(input: PlannerConfigInput, by: string, c
         if (t.id) {
           const n = await tx.$executeRawUnsafe(
             `UPDATE "LocalPlannerTruck" SET "name" = $2, "capacityCbm" = $3, "isActive" = COALESCE($4, "isActive"),
-               "sortOrder" = $5, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`,
+               "sortOrder" = $5,
+               "truckNumber" = CASE WHEN $6::boolean THEN $7::text ELSE "truckNumber" END,
+               "driverContact" = CASE WHEN $8::boolean THEN $9::text ELSE "driverContact" END,
+               "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $1`,
             t.id,
             t.name.trim(),
             t.capacityCbm,
             t.isActive ?? null,
-            sortOrder
+            sortOrder,
+            t.truckNumber !== undefined,
+            cleanText(t.truckNumber),
+            t.driverContact !== undefined,
+            cleanText(t.driverContact)
           );
           if (!n) throw new PlannerValidationError("Truck not found");
         } else {
           await tx.$executeRawUnsafe(
-            `INSERT INTO "LocalPlannerTruck" ("id", "name", "capacityCbm", "isActive", "sortOrder") VALUES ($1, $2, $3, $4, $5)`,
+            `INSERT INTO "LocalPlannerTruck" ("id", "name", "capacityCbm", "isActive", "sortOrder", "truckNumber", "driverContact")
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
             randomUUID(),
             t.name.trim(),
             t.capacityCbm,
             t.isActive ?? true,
-            sortOrder
+            sortOrder,
+            cleanText(t.truckNumber),
+            cleanText(t.driverContact)
           );
         }
       }

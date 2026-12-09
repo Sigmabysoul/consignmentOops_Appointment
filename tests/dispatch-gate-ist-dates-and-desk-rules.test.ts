@@ -192,7 +192,9 @@ describe("PATCH allow-list: In Transit only via BoxTrace, Delivered only via POD
     assert.ok(!kanban.includes("Ship (Gone)"));
     assert.ok(!/pickupDone:\s*true/.test(kanban + drawer));
     assert.ok(!/body:\s*JSON\.stringify\(\{\s*status:/.test(kanban));
-    assert.ok(kanban.includes("JSON.stringify({ courierStatus: milestone })"));
+    // "Book" on a To-book card no longer writes anything: it opens the Ready to pickup desk on that order
+    assert.ok(kanban.includes("onBookOrder?.(order)"));
+    assert.ok(!/courierStatus:\s*milestone/.test(kanban), "the board never sets a milestone itself");
     assert.ok(!/status:\s*courierStatus/.test(drawer), "drawer must not send status");
     assert.ok(drawer.includes("APP2_COURIER_MILESTONES"));
     for (const src of [kanban, drawer]) assert.ok(src.includes("MarkDeliveredModal"), "Mark Delivered opens the POD form");

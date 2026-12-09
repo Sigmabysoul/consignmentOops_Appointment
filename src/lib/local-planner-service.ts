@@ -150,7 +150,14 @@ export async function getStopPlan(
   const rateByTruck = new Map(config.rates.filter((r) => r.stopKey === stopKey).map((r) => [r.truckId, r.ratePerTrip]));
   const trucks: TruckOption[] = config.trucks
     .filter((t) => t.isActive && rateByTruck.has(t.id))
-    .map((t) => ({ truckId: t.id, name: t.name, capacityCbm: t.capacityCbm, ratePerTrip: rateByTruck.get(t.id)! }));
+    .map((t) => ({
+      truckId: t.id,
+      name: t.name,
+      capacityCbm: t.capacityCbm,
+      ratePerTrip: rateByTruck.get(t.id)!,
+      truckNumber: t.truckNumber,
+      driverContact: t.driverContact,
+    }));
 
   const orders = bucket.rows.filter((r) => bucket.inputs.has(r.id));
   const wanted = orderIds ? new Set(orderIds) : null;

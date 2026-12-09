@@ -36,6 +36,7 @@ import { OrderDocumentsSection } from "@/components/drawer/OrderDocumentsSection
 import { ShiprocketDrawerSection } from "@/components/shiprocket/ShiprocketDrawerSection";
 import { hasPodOnRecord } from "@/lib/pod";
 import { formatApprovalValue } from "@/lib/change-approvals-state";
+import { consignmentOrderUrl } from "@/components/shell/nav-config";
 
 /** Where the drawer opens: the Master AWB field (focused, ready to type) or the Documents tab. */
 export type DrawerFocus = "masterAwb" | "documents";
@@ -288,7 +289,7 @@ export function OrderDetailsDrawer({
 
             <div className="flex shrink-0 items-center gap-1.5">
               <a
-                href={`https://consignmentops.averretail.com/?search=${encodeURIComponent(order.roPoNumber)}`}
+                href={consignmentOrderUrl(order.roPoNumber)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="ui-btn-secondary"

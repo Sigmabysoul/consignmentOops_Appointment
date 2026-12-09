@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { isPodPendingOrder } from "@/lib/order-filters";
 import { PickupDates } from "@/components/ui/PickupDates";
+import { consignmentOrderUrl } from "@/components/shell/nav-config";
 
 interface AppointmentViewProps {
   orders: AppointmentOrder[];
@@ -584,7 +585,7 @@ export function AppointmentView({
 
                             {/* Direct link to Main Consignment App */}
                             <a
-                              href={`http://consignmentops.averretail.com?search=${encodeURIComponent(order.roPoNumber)}`}
+                              href={consignmentOrderUrl(order.roPoNumber)}
                               target="_blank"
                               rel="noopener noreferrer"
                               title="Open in Main Consignment Operations App"

@@ -25,9 +25,12 @@ import {
   Hash,
   Calendar,
 } from "lucide-react";
+import { consignmentOrderUrl } from "@/components/shell/nav-config";
 
 interface KanbanViewProps {
   orders: AppointmentOrder[];
+  /** "Booked →" on a To-book card: opens the booking desk on that order (booking happens there). */
+  onBookOrder?: (order: AppointmentOrder) => void;
   /** Exact per-column totals from the server (columns are loaded separately, capped at columnLimit). */
   stageCounts?: Record<string, number>;
   columnLimit?: number;
@@ -53,6 +56,7 @@ const stageOf = (o: AppointmentOrder): KanbanStage => ((o as any).kanbanStage as
 
 export function KanbanView({
   orders,
+  onBookOrder,
   stageCounts,
   columnLimit,
   isLoading,
@@ -64,28 +68,6 @@ export function KanbanView({
   const [isUpdatingId, setIsUpdatingId] = useState<string | null>(null);
   // Delivered requires a POD upload, so it opens the POD form instead of a one-tap status change
   const [deliverOrder, setDeliverOrder] = useState<AppointmentOrder | null>(null);
-
-  // Quick milestone action: writes the shipment milestone (courierStatus) only — never the order
-  // status. In Transit comes only from the main app's BoxTrace gate; Delivered only with a POD.
-  const handleQuickMilestone = async (order: AppointmentOrder, milestone: string) => {
-    setIsUpdatingId(order.id);
-    try {
-      const res = await fetch(`/api/orders/${order.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ courierStatus: milestone }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to update status");
-
-      showToast(`Moved ${order.roPoNumber} to "${milestone}"`, "success");
-      onOrderUpdated?.();
-    } catch (err: any) {
-      showToast(err.message || "Failed to update status", "error");
-    } finally {
-      setIsUpdatingId(null);
-    }
-  };
 
   const columns: KanbanColumn[] = [
     {
@@ -357,7 +339,7 @@ export function KanbanView({
                         {/* Footer: main app link + stage action */}
                         <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
                           <a
-                            href={`https://consignmentops.averretail.com/?search=${encodeURIComponent(order.roPoNumber)}`}
+                            href={consignmentOrderUrl(order.roPoNumber)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="flex items-center gap-1 text-[11px] text-slate-400 transition hover:text-violet-600"
@@ -372,11 +354,11 @@ export function KanbanView({
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => handleQuickMilestone(order, "Tracking Assigned")}
+                                onClick={() => onBookOrder?.(order)}
                                 className="ui-btn-primary ui-btn-sm"
-                                title="Set the shipment milestone to Tracking Assigned"
+                                title="Book it on the Ready to pickup desk (opens there with this order searched)"
                               >
-                                <span>Booked</span>
+                                <span>Book</span>
                                 <ArrowRight className="h-3 w-3" />
                               </button>
                             )}

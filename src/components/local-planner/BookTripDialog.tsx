@@ -29,7 +29,8 @@ export function BookTripDialog({
   onBooked,
 }: {
   stopLabel: string;
-  vehicles: Array<{ truckName: string; orders: string[] }>;
+  /** truckNumber / driverContact come from the truck preset and pre-fill the fields (still editable). */
+  vehicles: Array<{ truckName: string; orders: string[]; truckNumber?: string; driverContact?: string }>;
   totalCost: number;
   buildRequest: (pickupDate: string, details: VehicleDetails[]) => BookTripRequest;
   onClose: () => void;
@@ -37,7 +38,9 @@ export function BookTripDialog({
 }) {
   const { showToast } = useToast();
   const [date, setDate] = useState("");
-  const [details, setDetails] = useState<VehicleDetails[]>(() => vehicles.map(() => ({ vehicleNo: "", driverPhone: "" })));
+  const [details, setDetails] = useState<VehicleDetails[]>(() =>
+    vehicles.map((v) => ({ vehicleNo: v.truckNumber ?? "", driverPhone: v.driverContact ?? "" }))
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,7 +108,9 @@ export function BookTripDialog({
               <div className="ui-muted mb-2 truncate">{v.orders.join(", ")}</div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <div>
-                  <label className="ui-label">Vehicle no. (optional)</label>
+                  <label className="ui-label" title="The Master AWB of every order on this vehicle becomes date + vehicle no.">
+                    Vehicle no. (builds the Master AWB)
+                  </label>
                   <input value={details[i]?.vehicleNo ?? ""} onChange={(e) => setField(i, "vehicleNo", e.target.value)} maxLength={30} className="ui-input" />
                 </div>
                 <div>

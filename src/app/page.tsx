@@ -824,6 +824,11 @@ export default function AppointmentDashboard() {
                   onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
                   onQuickNoteClick={(order) => setActiveNoteModal({ order, noteText: order.personalNote || "" })}
                   onOrderUpdated={handleRefresh}
+                  onBookOrder={(order) => {
+                    // Booking is done on the Ready to pickup desk, not from the board
+                    navigateTo({ view: "booking" });
+                    setSearchTerm(order.roPoNumber);
+                  }}
                 />
               )}
 

@@ -8,6 +8,7 @@ import { ConsignmentStatusStack } from "@/components/booking/ConsignmentStatusSt
 import { getOrderTone } from "@/lib/order-tone";
 import { PickupDates } from "@/components/ui/PickupDates";
 import { Building, ExternalLink, Hourglass, Lock, Package, Eye } from "lucide-react";
+import { consignmentOrderUrl } from "@/components/shell/nav-config";
 
 interface UpcomingViewProps {
   orders: AppointmentOrder[];
@@ -138,7 +139,7 @@ export function UpcomingView({
                           <span>Details</span>
                         </button>
                         <a
-                          href={`https://consignmentops.averretail.com/?search=${encodeURIComponent(order.roPoNumber)}`}
+                          href={consignmentOrderUrl(order.roPoNumber)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="ui-btn-ghost ui-btn-sm"

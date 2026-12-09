@@ -23,6 +23,10 @@ interface TruckDraft {
   name: string;
   capacityCbm: string;
   isActive: boolean;
+  /** Registration number: pre-fills the trip's vehicle no. and builds the local Master AWB. */
+  truckNumber: string;
+  /** Driver's contact number from the contract. */
+  driverContact: string;
 }
 
 const rateKey = (stopKey: string, truckId: string) => `${stopKey}\u0000${truckId}`;
@@ -49,7 +53,7 @@ export function PlannerSettingsDialog({ onClose, onSaved }: { onClose: () => voi
   const [search, setSearch] = useState("");
 
   const applyConfig = (config: PlannerConfig) => {
-    setTrucks(config.trucks.map((t) => ({ id: t.id, key: t.id, name: t.name, capacityCbm: String(t.capacityCbm), isActive: t.isActive })));
+    setTrucks(config.trucks.map((t) => ({ id: t.id, key: t.id, name: t.name, capacityCbm: String(t.capacityCbm), isActive: t.isActive, truckNumber: t.truckNumber ?? "", driverContact: t.driverContact ?? "" })));
     setLocalIds(new Set(config.settings.localPresetIds));
     setRates(new Map(config.rates.map((r) => [rateKey(r.stopKey, r.truckId), String(r.ratePerTrip)])));
     setBuffer(String(config.settings.loadBufferPct));
@@ -131,6 +135,8 @@ export function PlannerSettingsDialog({ onClose, onSaved }: { onClose: () => voi
         capacityCbm: Number(t.capacityCbm),
         isActive: t.isActive,
         sortOrder: i,
+        truckNumber: t.truckNumber.trim() || null,
+        driverContact: t.driverContact.trim() || null,
       })),
       rates: rateList,
     };
@@ -198,7 +204,9 @@ export function PlannerSettingsDialog({ onClose, onSaved }: { onClose: () => voi
                     <thead>
                       <tr>
                         <th className="ui-th">Name</th>
-                        <th className="ui-th w-40">Capacity (CBM)</th>
+                        <th className="ui-th w-40">Truck number</th>
+                        <th className="ui-th w-44">Driver contract no.</th>
+                        <th className="ui-th w-32">Capacity (CBM)</th>
                         <th className="ui-th w-20">Active</th>
                         <th className="ui-th w-10" />
                       </tr>
@@ -206,7 +214,7 @@ export function PlannerSettingsDialog({ onClose, onSaved }: { onClose: () => voi
                     <tbody>
                       {trucks.length === 0 && (
                         <tr className="ui-tr">
-                          <td className="ui-td ui-muted" colSpan={4}>
+                          <td className="ui-td ui-muted" colSpan={6}>
                             No trucks yet.
                           </td>
                         </tr>
@@ -215,6 +223,30 @@ export function PlannerSettingsDialog({ onClose, onSaved }: { onClose: () => voi
                         <tr key={t.key} className="ui-tr">
                           <td className="ui-td">
                             <input value={t.name} disabled={ro} onChange={(e) => setTruck(t.key, { name: e.target.value })} placeholder="e.g. Tata Ace" className="ui-input" />
+                          </td>
+                          <td className="ui-td">
+                            <input
+                              value={t.truckNumber}
+                              disabled={ro}
+                              maxLength={20}
+                              onChange={(e) => setTruck(t.key, { truckNumber: e.target.value.toUpperCase() })}
+                              placeholder="KA01AB1234"
+                              title="Registration number: fills the trip's vehicle no. and builds the Master AWB (date + truck number)"
+                              className="ui-input ui-mono"
+                            />
+                          </td>
+                          <td className="ui-td">
+                            <input
+                              type="tel"
+                              inputMode="tel"
+                              value={t.driverContact}
+                              disabled={ro}
+                              maxLength={40}
+                              onChange={(e) => setTruck(t.key, { driverContact: e.target.value })}
+                              placeholder="98765 43210"
+                              title="The driver's contact number on the contract: fills the trip's driver phone"
+                              className="ui-input ui-mono"
+                            />
                           </td>
                           <td className="ui-td">
                             <input
@@ -244,7 +276,7 @@ export function PlannerSettingsDialog({ onClose, onSaved }: { onClose: () => voi
                   {!ro && (
                     <button
                       type="button"
-                      onClick={() => setTrucks((ts) => [...ts, { key: `new-${++newRow}`, name: "", capacityCbm: "", isActive: true }])}
+                      onClick={() => setTrucks((ts) => [...ts, { key: `new-${++newRow}`, name: "", capacityCbm: "", isActive: true, truckNumber: "", driverContact: "" }])}
                       className="ui-btn-secondary"
                     >
                       <Plus className="h-3.5 w-3.5" /> Add truck
