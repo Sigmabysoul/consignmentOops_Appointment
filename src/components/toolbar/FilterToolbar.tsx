@@ -27,13 +27,23 @@ const standardPills = (overdueLabel: string) => [
 export function getDeskDateConfig(view: ActiveView | undefined, appt: AppointmentSubview = "no_slip") {
   if (view === "upcoming") {
     return {
-      basis: "created date",
-      overdueLabel: "RO expired",
-      showUnplanned: false,
-      pills: standardPills("RO expired"),
+      // The main app's pickup date (the day the order must leave the warehouse)
+      basis: "pickup date",
+      overdueLabel: "Missed pickup",
+      showUnplanned: true,
+      pills: [
+        { id: "all", label: "All dates" },
+        { id: "overdue", label: "Missed pickup" },
+        { id: "yesterday", label: "Yesterday" },
+        { id: "today", label: "Today" },
+        { id: "tomorrow", label: "Tomorrow" },
+        { id: "unplanned", label: "No pickup date" },
+        { id: "ro_expired", label: "RO expired" },
+      ],
       dateTypes: [
-        { value: "createdAt", label: "Created date" },
+        { value: "pickupDate", label: "Pickup date" },
         { value: "roExpiryDate", label: "RO expiry" },
+        { value: "createdAt", label: "Created date" },
       ],
     };
   }
@@ -182,6 +192,7 @@ export function FilterToolbar({
   const sortOptions = [
     { value: "appointmentDate", label: "Appointment Date" },
     { value: "deliveryDate", label: "Delivery Date" },
+    { value: "pickupDate", label: "Pickup Date" },
     { value: "createdAt", label: "Created Date" },
     { value: "roPoNumber", label: "RO / PO Number" },
     { value: "courierPartner", label: "Courier Partner" },

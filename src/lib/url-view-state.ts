@@ -13,7 +13,7 @@ import type { ActiveView, AppointmentSubview, QuickDatePreset } from "@/lib/type
 export const URL_VIEWS: readonly ActiveView[] = ["dashboard", "upcoming", "booking", "appointment", "kanban", "timeline"];
 /** The screen "/" opens on (the panel's home page). */
 export const DEFAULT_VIEW: ActiveView = "dashboard";
-export const URL_DATES: readonly QuickDatePreset[] = ["all", "yesterday", "today", "tomorrow", "this_week", "overdue", "unplanned"];
+export const URL_DATES: readonly QuickDatePreset[] = ["all", "yesterday", "today", "tomorrow", "this_week", "overdue", "unplanned", "ro_expired"];
 export const URL_APPT_VIEWS: readonly AppointmentSubview[] = ["no_slip", "booked", "pod_pending"];
 
 export interface UrlViewState {

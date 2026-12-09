@@ -17,7 +17,8 @@ describe("Quick date pills", () => {
     for (const [view, appt] of [["upcoming"], ["booking"], ["appointment", "no_slip"], ["appointment", "booked"], ["kanban"], ["timeline"]] as const) {
       const ids = getDeskDateConfig(view as any, (appt || "no_slip") as any).pills.map((p) => p.id);
       assert.ok(!ids.includes("week" as any), `${view} has no This week`);
-      if (view !== "booking") assert.deepEqual(ids, ["all", "yesterday", "today", "tomorrow", "overdue"]);
+      if (view === "upcoming") assert.deepEqual(ids, ["all", "overdue", "yesterday", "today", "tomorrow", "unplanned", "ro_expired"]);
+      else if (view !== "booking") assert.deepEqual(ids, ["all", "yesterday", "today", "tomorrow", "overdue"]);
     }
   });
 

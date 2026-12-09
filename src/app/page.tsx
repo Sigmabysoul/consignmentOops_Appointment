@@ -496,11 +496,14 @@ export default function AppointmentDashboard() {
 
   // Synchronize default date filtering field with active view
   // (In booking section all filters based on pickup date; in appointment section on appointment date)
-  // Each desk filters on its own date (plan v3): Upcoming → created date, Ready to Pickup → planned
+  // Each desk filters on its own date (plan v3): Upcoming → main app pickup date, Ready to Pickup → planned
   // pickup date, Appointment → actual pickup date (no-slip list) / appointment date (booked list).
   useEffect(() => {
     const cfg = getDeskDateConfig(activeView, apptView);
     setDateType(cfg.dateTypes[0].value);
+    // Upcoming lists the soonest pickup first; the other desks keep newest-created first
+    setSortBy(activeView === "upcoming" ? "pickupDate" : "createdAt");
+    setSortDir(activeView === "upcoming" ? "asc" : "desc");
     // A quick date this desk does not offer (e.g. "Not booked yet" off Ready to Pickup) resets to All dates
     setQuickDate((q) => (cfg.pills.some((p) => p.id === q) ? q : "all"));
   }, [activeView, apptView]);
@@ -527,8 +530,8 @@ export default function AppointmentDashboard() {
     setStartDate("");
     setEndDate("");
     setDateType(getDeskDateConfig(activeView, apptView).dateTypes[0].value);
-    setSortBy("createdAt");
-    setSortDir("desc");
+    setSortBy(activeView === "upcoming" ? "pickupDate" : "createdAt");
+    setSortDir(activeView === "upcoming" ? "asc" : "desc");
     setPage(1);
   };
 
@@ -591,17 +594,22 @@ export default function AppointmentDashboard() {
         }
       : activeView === "upcoming"
       ? {
-          title: "By created date",
+          title: "By pickup date",
           active: quickDate,
           onSelect: (k) => {
             setQuickDate(k);
             setPage(1);
           },
-          items: getDeskDateConfig("upcoming").pills.map((p) => ({
-            key: p.id,
-            label: p.label,
-            count: p.id === "all" ? stats?.upcomingCount : undefined,
-          })),
+          items: [
+            { key: "all", label: "All dates", count: stats?.upcomingCount },
+            { key: "overdue", label: "Missed pickup", count: stats?.upcomingMissedCount, alert: true, hint: "Pickup date passed, still not fully packed" },
+            { key: "yesterday", label: "Yesterday", count: stats?.upcomingYesterdayCount },
+            { key: "today", label: "Today", count: stats?.upcomingTodayCount },
+            { key: "tomorrow", label: "Tomorrow", count: stats?.upcomingTomorrowCount },
+            { key: "unplanned", label: "No pickup date", count: stats?.upcomingNoPickupDateCount, hint: "Pickup date not set in the main app" },
+            { key: "ro_expired", label: "RO expired", count: stats?.upcomingRoExpiredCount, alert: true },
+          ],
+          footer: "By the pickup date set in the main app.",
         }
       : null;
 

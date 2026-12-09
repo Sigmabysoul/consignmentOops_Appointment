@@ -152,6 +152,24 @@ export async function GET(req: NextRequest) {
       else pickupSplit.later++;
     }
 
+    // Upcoming split by the main app's pickup date (same rules as the desk's quick filters)
+    const upcomingDates = await db.consignmentOrder.findMany({
+      where: upcomingWhere,
+      select: { pickupDate: true, roExpiryDate: true },
+    });
+    const upcomingSplit = { missed: 0, yesterday: 0, today: 0, tomorrow: 0, noDate: 0, roExpired: 0 };
+    for (const o of upcomingDates) {
+      const d = o.pickupDate;
+      if (!d) upcomingSplit.noDate++;
+      else {
+        if (d < todayStart) upcomingSplit.missed++;
+        if (d >= windows.yesterdayStart && d < todayStart) upcomingSplit.yesterday++;
+        else if (d >= todayStart && d < tomorrowStart) upcomingSplit.today++;
+        else if (d >= tomorrowStart && d < windows.dayAfterTomorrowStart) upcomingSplit.tomorrow++;
+      }
+      if (o.roExpiryDate && o.roExpiryDate < todayStart) upcomingSplit.roExpired++;
+    }
+
     const localPlannerCount = await countLocalPlannerOrders(user);
 
     const sumGroups = (groups: unknown) =>
@@ -224,6 +242,12 @@ export async function GET(req: NextRequest) {
         totalOrders,
         upcomingCount,
         upcomingChannelCounts,
+        upcomingMissedCount: upcomingSplit.missed,
+        upcomingYesterdayCount: upcomingSplit.yesterday,
+        upcomingTodayCount: upcomingSplit.today,
+        upcomingTomorrowCount: upcomingSplit.tomorrow,
+        upcomingNoPickupDateCount: upcomingSplit.noDate,
+        upcomingRoExpiredCount: upcomingSplit.roExpired,
         bookingCount,
         appointmentCount,
         appointmentNoSlipCount,

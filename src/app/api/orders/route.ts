@@ -172,7 +172,7 @@ export async function GET(req: NextRequest) {
      * - Ready to Pickup ("booking"): the planned pickup date kept by this app (LogisticsPickupPlan)
      * - Appointment, "no slip" list: the actual pickup (dispatch) date
      * - Appointment, "booked" list: the appointment date
-     * - Upcoming: created date (order date is no longer used)
+     * - Upcoming: the main app's pickup date (pickupDate); "missed" = pickup day passed, still not packed
      */
     const w = quickWindows;
     const quickRange =
@@ -241,10 +241,12 @@ export async function GET(req: NextRequest) {
         }
       }
     } else if (tab === "upcoming") {
-      if (quickRange) whereConditions.AND.push({ createdAt: quickRange });
-      else if (quickDate === "overdue") whereConditions.AND.push({ roExpiryDate: { lt: w.todayStart } });
+      if (quickRange) whereConditions.AND.push({ pickupDate: quickRange });
+      else if (quickDate === "overdue") whereConditions.AND.push({ pickupDate: { lt: w.todayStart } });
+      else if (quickDate === "unplanned") whereConditions.AND.push({ pickupDate: null });
+      else if (quickDate === "ro_expired") whereConditions.AND.push({ roExpiryDate: { lt: w.todayStart } });
       if (hasCustomRange) {
-        const field = ["createdAt", "roExpiryDate"].includes(dateType) ? dateType : "createdAt";
+        const field = ["pickupDate", "createdAt", "roExpiryDate"].includes(dateType) ? dateType : "pickupDate";
         whereConditions.AND.push({ [field]: customRange });
       }
     } else {
