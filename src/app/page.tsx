@@ -569,11 +569,11 @@ export default function AppointmentDashboard() {
             setPage(1);
           },
           items: [
-            { key: "all", label: "All packed", count: stats?.bookingCount },
             { key: "unplanned", label: "Not booked yet", count: stats?.bookingUnplannedCount, alert: true, hint: "No planned pickup date yet" },
             { key: "overdue", label: "Missed pickup", count: stats?.bookingMissedCount, alert: true, hint: "Planned day passed: reschedule" },
             { key: "today", label: "Pickup today", count: stats?.bookingTodayCount },
             { key: "tomorrow", label: "Pickup tomorrow", count: stats?.bookingTomorrowCount },
+            { key: "all", label: "All packed", count: stats?.bookingCount },
           ],
           footer: "By planned pickup date (set in this app only).",
         }
@@ -601,13 +601,13 @@ export default function AppointmentDashboard() {
             setPage(1);
           },
           items: [
-            { key: "all", label: "All dates", count: stats?.upcomingCount },
             { key: "overdue", label: "Missed pickup", count: stats?.upcomingMissedCount, alert: true, hint: "Pickup date passed, still not fully packed" },
             { key: "yesterday", label: "Yesterday", count: stats?.upcomingYesterdayCount },
             { key: "today", label: "Today", count: stats?.upcomingTodayCount },
             { key: "tomorrow", label: "Tomorrow", count: stats?.upcomingTomorrowCount },
             { key: "unplanned", label: "No pickup date", count: stats?.upcomingNoPickupDateCount, hint: "Pickup date not set in the main app" },
             { key: "ro_expired", label: "RO expired", count: stats?.upcomingRoExpiredCount, alert: true },
+            { key: "all", label: "All dates", count: stats?.upcomingCount },
           ],
           footer: "By the pickup date set in the main app.",
         }

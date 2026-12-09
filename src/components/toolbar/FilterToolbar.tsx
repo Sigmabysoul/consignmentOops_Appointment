@@ -17,11 +17,11 @@ import { ActiveView, AppointmentSubview, CourierPresetItem } from "@/lib/types";
 
 /** Which date each desk's quick dates and range work on (plan v3; the main app's pickupDate is not used). */
 const standardPills = (overdueLabel: string) => [
-  { id: "all", label: "All dates" },
   { id: "yesterday", label: "Yesterday" },
   { id: "today", label: "Today" },
   { id: "tomorrow", label: "Tomorrow" },
   { id: "overdue", label: overdueLabel },
+  { id: "all", label: "All dates" },
 ];
 
 export function getDeskDateConfig(view: ActiveView | undefined, appt: AppointmentSubview = "no_slip") {
@@ -32,13 +32,13 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
       overdueLabel: "Missed pickup",
       showUnplanned: true,
       pills: [
-        { id: "all", label: "All dates" },
         { id: "overdue", label: "Missed pickup" },
         { id: "yesterday", label: "Yesterday" },
         { id: "today", label: "Today" },
         { id: "tomorrow", label: "Tomorrow" },
         { id: "unplanned", label: "No pickup date" },
         { id: "ro_expired", label: "RO expired" },
+        { id: "all", label: "All dates" },
       ],
       dateTypes: [
         { value: "pickupDate", label: "Pickup date" },
@@ -54,11 +54,11 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
       showUnplanned: true,
       // The booking day logistics set (planned pickup date) drives every pill here
       pills: [
-        { id: "all", label: "All dates" },
         { id: "unplanned", label: "Not booked yet" },
         { id: "overdue", label: "Missed pickup" },
         { id: "today", label: "Today" },
         { id: "tomorrow", label: "Tomorrow" },
+        { id: "all", label: "All dates" },
       ],
       dateTypes: [
         { value: "plannedPickupDate", label: "Planned pickup" },

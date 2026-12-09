@@ -7,9 +7,9 @@ import fs from "fs";
 import { getDeskDateConfig } from "../src/components/toolbar/FilterToolbar";
 
 describe("Quick date pills", () => {
-  it("Ready to Pickup: All dates, Not booked yet, Missed pickup, Today, Tomorrow (by planned pickup date)", () => {
+  it("Ready to Pickup: Not booked yet, Missed pickup, Today, Tomorrow, All dates last (by planned pickup date)", () => {
     const cfg = getDeskDateConfig("booking");
-    assert.deepEqual(cfg.pills.map((p) => p.label), ["All dates", "Not booked yet", "Missed pickup", "Today", "Tomorrow"]);
+    assert.deepEqual(cfg.pills.map((p) => p.label), ["Not booked yet", "Missed pickup", "Today", "Tomorrow", "All dates"]);
     assert.equal(cfg.basis, "planned pickup date");
   });
 
@@ -17,8 +17,8 @@ describe("Quick date pills", () => {
     for (const [view, appt] of [["upcoming"], ["booking"], ["appointment", "no_slip"], ["appointment", "booked"], ["kanban"], ["timeline"]] as const) {
       const ids = getDeskDateConfig(view as any, (appt || "no_slip") as any).pills.map((p) => p.id);
       assert.ok(!ids.includes("week" as any), `${view} has no This week`);
-      if (view === "upcoming") assert.deepEqual(ids, ["all", "overdue", "yesterday", "today", "tomorrow", "unplanned", "ro_expired"]);
-      else if (view !== "booking") assert.deepEqual(ids, ["all", "yesterday", "today", "tomorrow", "overdue"]);
+      if (view === "upcoming") assert.deepEqual(ids, ["overdue", "yesterday", "today", "tomorrow", "unplanned", "ro_expired", "all"]);
+      else if (view !== "booking") assert.deepEqual(ids, ["yesterday", "today", "tomorrow", "overdue", "all"]);
     }
   });
 
