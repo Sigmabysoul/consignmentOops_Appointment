@@ -260,13 +260,18 @@ export default function AppointmentDashboard() {
   const statsQueued = useRef(false);
   const statsViewRef = useRef(activeView);
   statsViewRef.current = activeView;
+  // Desk counters follow the platform picked in the top bar (the platform menu keeps every platform's count)
+  const statsChannelRef = useRef(selectedChannel);
+  statsChannelRef.current = selectedChannel;
   const fetchStats = useCallback(function run() {
     if (statsInFlight.current) {
       statsQueued.current = true; // run once more when the current one finishes
       return;
     }
     statsInFlight.current = true;
-    fetch(`/api/dashboard/stats?tab=${statsViewRef.current}`)
+    const statsParams = new URLSearchParams({ tab: statsViewRef.current });
+    if (statsChannelRef.current && statsChannelRef.current !== "ALL") statsParams.set("channel", statsChannelRef.current);
+    fetch(`/api/dashboard/stats?${statsParams}`)
       .then((res) => res.json())
       .then((data) => {
         if (data.stats) {
@@ -285,7 +290,7 @@ export default function AppointmentDashboard() {
           run();
         }
       });
-  }, [activeView]);
+  }, [activeView, selectedChannel]);
 
   // Derive channel counts and total count matching current active tab
   const effectiveChannelCounts = useMemo(() => {
@@ -683,7 +688,12 @@ export default function AppointmentDashboard() {
       counts={{ ...(stats || {}), approvals: pendingApprovals }}
       channel={selectedChannel}
       channelCounts={effectiveChannelCounts}
-      totalCount={effectiveTotalOrdersCount}
+      totalCount={
+        // Desk totals now follow the picked platform; the menu's "All channels" still means every platform
+        selectedChannel === "ALL"
+          ? effectiveTotalOrdersCount
+          : Object.values(effectiveChannelCounts).reduce((n: number, v) => n + (Number(v) || 0), 0)
+      }
       onChannelChange={(platform) => {
         setSelectedChannel(platform);
         setPage(1);

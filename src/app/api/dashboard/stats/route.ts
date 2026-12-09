@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { channelScopeWhere } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { normalizeChannelCode } from "@/lib/channel-aliases";
+import { getChannelAliases, normalizeChannelCode } from "@/lib/channel-aliases";
 import {
   BOOKING_FILTER_CONDITIONS,
   UPCOMING_FILTER_CONDITIONS,
@@ -46,10 +46,24 @@ export async function GET(req: NextRequest) {
     const windows = getIstQuickDateWindows();
     const { todayStart, tomorrowStart } = windows;
 
+    // The platform picked in the top bar: desk totals and every date split count only that platform.
+    // The per-platform groups (the platform menu's own counts) are still counted across all platforms.
+    const channelParam = req.nextUrl.searchParams.get("channel")?.trim() || "";
+    const channelAliases = channelParam && channelParam.toUpperCase() !== "ALL" ? getChannelAliases(channelParam) : [];
+    const channelAliasSet = new Set(channelAliases.map((a) => a.toLowerCase()));
+    const channelWhere = channelAliases.length ? [{ channel: { in: channelAliases, mode: "insensitive" as const } }] : [];
+    const inSelectedChannel = (ch: string | null | undefined) =>
+      channelAliases.length === 0 || channelAliasSet.has(String(ch || "").toLowerCase());
+
     // Drafts, cancelled and archived orders never count in the Appointment app
-    const baseWhere = {
+    const allPlatformsWhere = {
       AND: [...APPOINTMENT_APP_VISIBILITY, channelScopeWhere(user)],
     };
+    const baseWhere = {
+      AND: [...allPlatformsWhere.AND, ...channelWhere],
+    };
+    // Same desks across every platform: only for the per-platform groups
+    const withoutChannel = (where: { AND: any[] }) => ({ AND: where.AND.filter((c) => !channelWhere.includes(c as any)) });
 
     // Upcoming: New / In Processing, not fully packed yet
     const upcomingWhere = { AND: [...baseWhere.AND, ...UPCOMING_FILTER_CONDITIONS] };
@@ -115,9 +129,9 @@ export async function GET(req: NextRequest) {
       wantMetrics ? db.consignmentOrder.count({ where: metricWhere("cancelled") }) : zero,
 
       // Per-platform groups (the desk totals are their sums)
-      groupCount({ AND: baseWhere.AND }),
-      groupCount(bookingWhere),
-      groupCount(appointmentWhere),
+      groupCount(allPlatformsWhere),
+      groupCount(withoutChannel(bookingWhere)),
+      groupCount(withoutChannel(appointmentWhere)),
 
       // Distinct warehouse names (cached for a minute per permission scope)
       cachedWarehouses
@@ -128,7 +142,7 @@ export async function GET(req: NextRequest) {
             distinct: ["warehouseName"],
           }),
 
-      groupCount(upcomingWhere),
+      groupCount(withoutChannel(upcomingWhere)),
 
       // Appointment desk split: not booked (no date, no slip) / booked (date or slip) / POD pending
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_NO_SLIP_CONDITION] } }),
@@ -172,8 +186,9 @@ export async function GET(req: NextRequest) {
 
     const localPlannerCount = await countLocalPlannerOrders(user);
 
+    // Desk totals: the selected platform's groups only (every group when All platforms)
     const sumGroups = (groups: unknown) =>
-      (groups as Array<{ _count: { id: number } }>).reduce((n, g) => n + g._count.id, 0);
+      (groups as Array<{ channel: string; _count: { id: number } }>).reduce((n, g) => (inSelectedChannel(g.channel) ? n + g._count.id : n), 0);
     const totalOrders = sumGroups(channelGroups);
     const bookingCount = sumGroups(bookingGroups);
     const appointmentCount = sumGroups(appointmentGroups);
