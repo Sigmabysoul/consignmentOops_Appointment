@@ -50,7 +50,7 @@ const NOT_SENT_KINDS = new Set(["invalid_input", "config", "booking_disabled", "
  * the call. A second request (double click, second tab) is refused. If the call's outcome is
  * unknown (timeout after sending, or a job still "pending" after DELHIVERY_PENDING_STALE_MINUTES),
  * resubmitting requires `override: true` from an ADMIN.
- * Only orders on the Booking desk can be booked, and never while Shiprocket holds a live booking.
+ * Only orders on the Booking desk can be booked, and never while Delhivery Enterprise holds a live booking.
  */
 async function postHandler(req: NextRequest, { params }: Params) {
   const { id } = await params;

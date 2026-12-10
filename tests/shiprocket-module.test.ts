@@ -55,15 +55,15 @@ const fixture = (n: string) => JSON.parse(fs.readFileSync(`tests/fixtures/shipro
 const rejects = (fn: () => unknown, re: RegExp) =>
   assert.throws(fn, (e: any) => e instanceof ShiprocketError && e.kind === "invalid_input" && re.test(e.message));
 
-describe("Shiprocket Cargo module", () => {
-  it("1. courier policy: Shiprocket Cargo only for quick-commerce channels; comparison shows it as live-only", () => {
-    for (const c of ["SWIGGY", "BLINKIT_STO", "FLIPKART_MINUTES"]) assert.ok(getAllowedCouriersForChannel(c).includes("Shiprocket Cargo"), c);
-    for (const c of ["AMAZON_VC", "AMAZON_FBA", "FLIPKART_FBF", "FKSB_FLIPKART"]) assert.ok(!getAllowedCouriersForChannel(c).includes("Shiprocket Cargo"), c);
+describe("Delhivery Enterprise module", () => {
+  it("1. courier policy: Delhivery Enterprise only for quick-commerce channels; comparison shows it as live-only", () => {
+    for (const c of ["SWIGGY", "BLINKIT_STO", "FLIPKART_MINUTES"]) assert.ok(getAllowedCouriersForChannel(c).includes("Delhivery Enterprise"), c);
+    for (const c of ["AMAZON_VC", "AMAZON_FBA", "FLIPKART_FBF", "FKSB_FLIPKART"]) assert.ok(!getAllowedCouriersForChannel(c).includes("Delhivery Enterprise"), c);
     const cmp = compareShippingCarriers({ state: "West Bengal (Kolkata)", weightKg: 82.34, mode: "surface", invoiceValue: 10000 } as any, { channel: "BLINKIT_STO" });
-    const sr = cmp.carriers.find((c) => c.name === "Shiprocket Cargo");
+    const sr = cmp.carriers.find((c) => c.name === "Delhivery Enterprise");
     assert.ok(sr?.liveQuoteOnly);
-    assert.notEqual(cmp.lowestCostCarrierName, "Shiprocket Cargo", "a live-only carrier is never 'lowest cost' at ₹0");
-    assert.ok(!compareShippingCarriers({ state: "X", weightKg: 10, mode: "surface" } as any, { channel: "AMAZON_VC" }).carriers.some((c) => c.name === "Shiprocket Cargo"));
+    assert.notEqual(cmp.lowestCostCarrierName, "Delhivery Enterprise", "a live-only carrier is never 'lowest cost' at ₹0");
+    assert.ok(!compareShippingCarriers({ state: "X", weightKg: 10, mode: "surface" } as any, { channel: "AMAZON_VC" }).carriers.some((c) => c.name === "Delhivery Enterprise"));
   });
 
   it("2. totals in integer grams (no float drift) and charges body", () => {

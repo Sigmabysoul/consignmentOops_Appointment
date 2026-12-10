@@ -5,7 +5,7 @@ import { notConfiguredResponse, requireLogisticsUser, shiprocketErrorResponse } 
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/shiprocket/warehouses?page=&search= — warehouses saved on the Shiprocket account (admin check of the setup). */
+/** GET /api/shiprocket/warehouses?page=&search= — warehouses saved on the Delhivery Enterprise account (admin check of the setup). */
 export async function GET(req: NextRequest) {
   const user = await requireLogisticsUser(req);
   if (user instanceof NextResponse) return user;

@@ -24,7 +24,7 @@ interface Props {
   invoiceValue: number;
   /** OM zone selection from the comparison form, e.g. "West Bengal (Kolkata)". */
   stateLabel: string;
-  /** Appointment-based delivery toggle from the comparison form; Shiprocket adds its appointment charge when on. */
+  /** Appointment-based delivery toggle from the comparison form; Delhivery Enterprise adds its appointment charge when on. */
   appointmentDelivery: boolean;
   onBook: () => void;
   /** Receives the quotes on show (fresh or saved), so the rate cards above can list each carrier. */
@@ -32,7 +32,7 @@ interface Props {
 }
 
 /**
- * Live Shiprocket Cargo rates (every serviceable surface carrier). Fetched automatically when the
+ * Live Delhivery Enterprise rates (every serviceable surface carrier). Fetched automatically when the
  * card opens and again whenever the pincode, city, state, weight or invoice value change (debounced);
  * "Refresh rates" asks again on demand.
  */
@@ -110,7 +110,7 @@ export function ShiprocketQuoteCard({ order, status, weightKg, invoiceValue, sta
           <span className="w-7 h-7 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center">
             <Rocket className="w-3.5 h-3.5 text-violet-600" />
           </span>
-          Shiprocket Cargo
+          Delhivery Enterprise
           <span className="ui-chip">Live rates</span>
         </span>
         <span className="flex items-center gap-2">
@@ -141,7 +141,7 @@ export function ShiprocketQuoteCard({ order, status, weightKg, invoiceValue, sta
             <span className="ui-label">State</span>
             <input value={state} onChange={(e) => setState(e.target.value)} className="ui-input" />
           </label>
-          <button type="button" onClick={getRates} disabled={loading || !canFetch} title="Ask Shiprocket again"
+          <button type="button" onClick={getRates} disabled={loading || !canFetch} title="Ask Delhivery Enterprise again"
             className="ui-btn-secondary h-[34px]">
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} /> Refresh
           </button>
@@ -161,7 +161,7 @@ export function ShiprocketQuoteCard({ order, status, weightKg, invoiceValue, sta
         {shown && shown.length === 0 && <p className="text-[11px] text-slate-600">No surface carrier is serviceable for this lane.</p>}
         {shown && shown.length > 0 && (
           <p className="ui-muted">
-            {shown.length} surface {shown.length === 1 ? "carrier" : "carriers"} enabled on your Shiprocket account for this lane, shown in the rate cards above.
+            {shown.length} surface {shown.length === 1 ? "carrier" : "carriers"} enabled on your Delhivery Enterprise account for this lane, shown in the rate cards above.
           </p>
         )}
       </div>

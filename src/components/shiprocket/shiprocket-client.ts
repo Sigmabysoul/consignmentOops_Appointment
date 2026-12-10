@@ -7,7 +7,7 @@ import { BoxDimensionGroup, distributeWeightCenti, groupWeightPerBoxKg } from "@
 
 let statusPromise: Promise<ShiprocketServerStatus | null> | null = null;
 
-/** Server-side Shiprocket setup (cached for the page lifetime). */
+/** Server-side Delhivery Enterprise setup (cached for the page lifetime). */
 export function useShiprocketStatus(): ShiprocketServerStatus | null {
   const [status, setStatus] = useState<ShiprocketServerStatus | null>(null);
   useEffect(() => {

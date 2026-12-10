@@ -20,20 +20,20 @@ import { withJuniorReview } from "@/lib/junior-review-route";
 export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
-/** Errors raised before anything reached Shiprocket: the order was certainly not created. */
+/** Errors raised before anything reached Delhivery Enterprise: the order was certainly not created. */
 const NOT_SENT = new Set(["invalid_input", "config", "booking_disabled", "auth"]);
 
 /**
  * POST /api/shiprocket/orders/:id/order — step 1 (order creation).
  * Body: { destination: ShiprocketAddress, packages, invoice: { value, number, date }, pickupDate?, override? }
- * Returns the carriers Shiprocket offers for the lane; step 2 books one of them.
+ * Returns the carriers Delhivery Enterprise offers for the lane; step 2 books one of them.
  */
 async function postHandler(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const ctx = await loadShiprocketOrder(req, id, "courier.book");
   if (ctx instanceof NextResponse) return ctx;
   const { user, order } = ctx;
-  const offDesk = await requireBookingDeskOrder(order.id, "Shiprocket Cargo");
+  const offDesk = await requireBookingDeskOrder(order.id, "Delhivery Enterprise");
   if (offDesk) return offDesk;
   const notConfigured = notConfiguredResponse();
   if (notConfigured) return notConfigured;
@@ -69,7 +69,7 @@ async function postHandler(req: NextRequest, { params }: Params) {
       poExpiryDate: istDate(order.roExpiryDate),
     };
     buildOrderCreationBody(input, config); // validate before claiming
-    if (!config.bookingEnabled) throw new ShiprocketError("booking_disabled", "Shiprocket booking is disabled.");
+    if (!config.bookingEnabled) throw new ShiprocketError("booking_disabled", "Delhivery Enterprise booking is disabled.");
   } catch (err) {
     return shiprocketErrorResponse(err, "order creation");
   }
@@ -80,18 +80,18 @@ async function postHandler(req: NextRequest, { params }: Params) {
     const state = isStaleClaim(rec.order?.state, rec.order?.submittedAt) ? "unknown_outcome" : rec.order?.state;
     const shipmentState = isStaleClaim(rec.shipment?.state, rec.shipment?.submittedAt) ? "unknown_outcome" : rec.shipment?.state;
     const otherCarrier = otherCarrierRefusal("shiprocket", locked.customData as any);
-    if (shipmentState === "done") refusal = `Already booked with Shiprocket (waybill ${rec.waybill || "pending"}).`;
+    if (shipmentState === "done") refusal = `Already booked with Delhivery Enterprise (waybill ${rec.waybill || "pending"}).`;
     else if (otherCarrier) refusal = otherCarrier;
     // Never wipe a carrier booking (step 2) that is in flight or may have gone through — not even
     // with the admin override, which only re-runs step 1.
-    else if (shipmentState === "submitting") refusal = "A Shiprocket carrier booking for this order is in progress. Wait for it to finish.";
+    else if (shipmentState === "submitting") refusal = "A Delhivery Enterprise carrier booking for this order is in progress. Wait for it to finish.";
     else if (shipmentState === "unknown_outcome")
       refusal =
-        "The last Shiprocket carrier booking timed out and may have gone through. Check the Shiprocket Cargo panel and retry step 2 (book carrier) instead of creating a new order.";
-    else if (state === "submitting") refusal = "A Shiprocket order for this consignment is already being created.";
-    else if (state === "done" && !override) refusal = `Shiprocket order ${rec.order?.orderId} already exists — book a carrier for it instead.`;
+        "The last Delhivery Enterprise carrier booking timed out and may have gone through. Check the Delhivery Enterprise panel and retry step 2 (book carrier) instead of creating a new order.";
+    else if (state === "submitting") refusal = "A Delhivery Enterprise order for this consignment is already being created.";
+    else if (state === "done" && !override) refusal = `Delhivery Enterprise order ${rec.order?.orderId} already exists — book a carrier for it instead.`;
     else if (state === "unknown_outcome" && !override)
-      refusal = "The last Shiprocket order attempt timed out and may have been created. Check the Shiprocket Cargo panel; an admin can then retry.";
+      refusal = "The last Delhivery Enterprise order attempt timed out and may have been created. Check the Delhivery Enterprise panel; an admin can then retry.";
     if (refusal) return rec;
     return {
       ...rec,
@@ -121,13 +121,13 @@ async function postHandler(req: NextRequest, { params }: Params) {
         state: mapped.orderId ? "done" : "unknown_outcome",
         orderId: mapped.orderId,
         carriers: mapped.carriers,
-        // Shiprocket may create the order yet assign no carrier (no auto-assign rule, wallet balance,
+        // Delhivery Enterprise may create the order yet assign no carrier (no auto-assign rule, wallet balance,
         // serviceability) and explain why in `message`.
         message: mapped.orderId
           ? mapped.carriers.length
             ? null
             : mapped.message || "No surface carrier is serviceable for this lane."
-          : "Shiprocket replied without an order id.",
+          : "Delhivery Enterprise replied without an order id.",
       },
     }));
     await auditShiprocket(user, order, "ORDER_CREATED", { orderId: mapped.orderId, carriers: mapped.carriers.length, override });
@@ -147,4 +147,4 @@ async function postHandler(req: NextRequest, { params }: Params) {
 }
 
 /** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
-export const POST = withJuniorReview(postHandler, { label: "Shiprocket order created" });
+export const POST = withJuniorReview(postHandler, { label: "Delhivery Enterprise order created" });

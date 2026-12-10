@@ -10,6 +10,8 @@ import {
   APPOINTMENT_NO_SLIP_CONDITION,
   APPOINTMENT_HAS_SLIP_CONDITION,
   APPOINTMENT_POD_PENDING_CONDITION,
+  APPOINTMENT_UNDELIVERED_CONDITION,
+  APPOINTMENT_RTO_CONDITION,
   APPOINTMENT_APP_VISIBILITY,
   getMetricConditions,
   type MetricKey,
@@ -118,6 +120,8 @@ export async function GET(req: NextRequest) {
       appointmentNoSlipCount,
       appointmentBookedCount,
       appointmentPodPendingCount,
+      appointmentUndeliveredCount,
+      appointmentRtoCount,
     ] = await Promise.all([
       wantMetrics ? db.consignmentOrder.count({ where: metricWhere("tracking_missing") }) : zero,
       wantMetrics ? db.consignmentOrder.count({ where: metricWhere("in_transit") }) : zero,
@@ -148,6 +152,8 @@ export async function GET(req: NextRequest) {
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_NO_SLIP_CONDITION] } }),
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_HAS_SLIP_CONDITION] } }),
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_POD_PENDING_CONDITION] } }),
+      db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_UNDELIVERED_CONDITION] } }),
+      db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_RTO_CONDITION] } }),
     ]);
     if (!cachedWarehouses) setCachedWarehouses(warehouseScope, warehousesRaw as any);
 
@@ -268,6 +274,8 @@ export async function GET(req: NextRequest) {
         appointmentNoSlipCount,
         appointmentBookedCount,
         appointmentPodPendingCount,
+        appointmentUndeliveredCount,
+        appointmentRtoCount,
         bookingUnplannedCount: pickupSplit.unplanned,
         bookingMissedCount: pickupSplit.missed,
         bookingTodayCount: pickupSplit.today,

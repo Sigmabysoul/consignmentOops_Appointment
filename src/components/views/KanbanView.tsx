@@ -26,6 +26,7 @@ import {
   Calendar,
 } from "lucide-react";
 import { consignmentOrderUrl } from "@/components/shell/nav-config";
+import { lrnBesideMasterAwb, masterAwbOf } from "@/lib/lr-number";
 
 interface KanbanViewProps {
   orders: AppointmentOrder[];
@@ -290,13 +291,20 @@ export function KanbanView({
                         </div>
 
                         {/* Master AWB and dates */}
-                        {(order.trackingId || order.appointmentDate || order.pickupDate || order.pickupPlan) && (
+                        {(masterAwbOf(order) || order.appointmentDate || order.pickupDate || order.pickupPlan) && (
                           <dl className="space-y-1 border-t border-slate-100 pt-2 text-[11px]">
-                            {order.trackingId && (
+                            {masterAwbOf(order) && (
                               <div className="flex items-center gap-1.5">
                                 <Hash className="h-3 w-3 shrink-0 text-slate-400" />
                                 <dt className="text-slate-500">Master AWB</dt>
-                                <dd className="ui-mono truncate font-medium text-slate-900">{order.trackingId}</dd>
+                                <dd className="ui-mono truncate font-medium text-slate-900">{masterAwbOf(order)}</dd>
+                              </div>
+                            )}
+                            {lrnBesideMasterAwb(order) && (
+                              <div className="flex items-center gap-1.5">
+                                <Hash className="h-3 w-3 shrink-0 text-slate-400" />
+                                <dt className="text-slate-500">LRN</dt>
+                                <dd className="ui-mono truncate font-medium text-slate-700">{lrnBesideMasterAwb(order)}</dd>
                               </div>
                             )}
 

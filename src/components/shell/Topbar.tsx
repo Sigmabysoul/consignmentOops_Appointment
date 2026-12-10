@@ -29,7 +29,7 @@ import {
 import type { AppointmentOrder, SessionUser } from "@/lib/types";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
-import { PLATFORMS, platformName } from "./platforms";
+import { platformName, platformsForUser } from "./platforms";
 import { CONSIGNMENT_APP_URL } from "./nav-config";
 
 interface TopbarProps {
@@ -244,7 +244,12 @@ export function Topbar({
   };
 
   const countFor = (code: string) => (code === "ALL" ? totalCount : channelCounts[code]);
+  // Only the user's own platforms; with a single one there is nothing to switch between
+  const myPlatforms = platformsForUser(user);
+  const singlePlatform = myPlatforms.length === 1 ? myPlatforms[0] : null;
   const current = channel || "ALL";
+  const shown = singlePlatform && current === "ALL" ? singlePlatform.code : current;
+  const shownCount = typeof countFor(current) === "number" ? countFor(current) : countFor(shown);
 
   return (
     <header className="sticky top-0 z-30 flex h-[60px] items-center gap-3 border-b border-[#e0e3eb] bg-white px-3 sm:px-4">
@@ -326,7 +331,19 @@ export function Topbar({
         )}
 
         {/* Platform switcher */}
-        {onChannelChange && (
+        {onChannelChange && myPlatforms.length === 1 && singlePlatform && (
+          <div
+            className="hidden h-10 items-center gap-2 border-l border-surface-line px-2 pl-3 md:flex"
+            title="The only platform you have access to"
+          >
+            <Store className="h-[18px] w-[18px] text-ink-600" />
+            <span className="leading-tight">
+              <span className="block max-w-[140px] truncate text-[13px] font-medium text-[#2b2b2b]">{singlePlatform.name}</span>
+              <span className="block text-[11px] text-[#737373]">{typeof shownCount === "number" ? `${shownCount} orders` : "Platform"}</span>
+            </span>
+          </div>
+        )}
+        {onChannelChange && myPlatforms.length > 1 && (
           <div className="relative hidden border-l border-surface-line pl-2 md:block" ref={platformRef}>
             <button
               type="button"
@@ -344,7 +361,7 @@ export function Topbar({
             </button>
             {menu === "platform" && (
               <div className="animate-slide-up absolute right-0 top-12 z-50 w-64 overflow-hidden rounded-lg border border-surface-line bg-white py-1 shadow-pop">
-                {PLATFORMS.map((p) => {
+                {myPlatforms.map((p) => {
                   const active = p.code === current;
                   const n = countFor(p.code);
                   return (

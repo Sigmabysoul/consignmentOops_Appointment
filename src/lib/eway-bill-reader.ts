@@ -1,6 +1,6 @@
 /**
  * Reads an e-way bill PDF's text (pdftotext -layout) for the 12-digit e-way bill number and its
- * validity, so the operator does not have to type it into a booking form (Shiprocket needs it
+ * validity, so the operator does not have to type it into a booking form (Delhivery Enterprise needs it
  * above ₹50,000). The NIC portal prints the number in groups of four ("8917 4524 5447").
  */
 

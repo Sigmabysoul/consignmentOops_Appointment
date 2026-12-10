@@ -70,7 +70,7 @@ async function postHandler(req: NextRequest, { params }: Params) {
   const ctx = await loadShiprocketOrder(req, id, "courier.book");
   if (ctx instanceof NextResponse) return ctx;
   const { user, order } = ctx;
-  const offDesk = await requireBookingDeskOrder(order.id, "Shiprocket Cargo");
+  const offDesk = await requireBookingDeskOrder(order.id, "Delhivery Enterprise");
   if (offDesk) return offDesk;
   const notConfigured = notConfiguredResponse();
   if (notConfigured) return notConfigured;
@@ -78,12 +78,12 @@ async function postHandler(req: NextRequest, { params }: Params) {
   const body = await req.json().catch(() => ({}));
   const current = readShiprocket(order);
   if (current.order?.state !== "done" || !current.order.orderId) {
-    return NextResponse.json({ error: "Create the Shiprocket order first (step 1)." }, { status: 409 });
+    return NextResponse.json({ error: "Create the Delhivery Enterprise order first (step 1)." }, { status: 409 });
   }
   const carrier = current.order.carriers.find(
     (c) => c.deliveryPartnerId === Number(body.deliveryPartnerId) && c.modeId === Number(body.modeId)
   );
-  if (!carrier) return NextResponse.json({ error: "Choose one of the carriers Shiprocket offered for this order." }, { status: 400 });
+  if (!carrier) return NextResponse.json({ error: "Choose one of the carriers Delhivery Enterprise offered for this order." }, { status: 400 });
 
   const input = {
     orderId: current.order.orderId,
@@ -97,7 +97,7 @@ async function postHandler(req: NextRequest, { params }: Params) {
   try {
     const config = getShiprocketConfig();
     buildShipmentBody(input, config);
-    if (!config.bookingEnabled) throw new ShiprocketError("booking_disabled", "Shiprocket booking is disabled.");
+    if (!config.bookingEnabled) throw new ShiprocketError("booking_disabled", "Delhivery Enterprise booking is disabled.");
   } catch (err) {
     return shiprocketErrorResponse(err, "shipment creation");
   }
@@ -108,17 +108,17 @@ async function postHandler(req: NextRequest, { params }: Params) {
     const state = isStaleClaim(rec.shipment?.state, rec.shipment?.submittedAt) ? "unknown_outcome" : rec.shipment?.state;
     const otherCarrier = otherCarrierRefusal("shiprocket", locked.customData as any);
     // Step 1 may have been re-run (admin override) between our read and this lock: book only the
-    // Shiprocket order we validated the carrier against.
+    // Delhivery Enterprise order we validated the carrier against.
     const sameOrder =
       rec.order?.state === "done" &&
       rec.order.orderId === input.orderId &&
       rec.order.carriers.some((c) => c.deliveryPartnerId === carrier.deliveryPartnerId && c.modeId === carrier.modeId);
     if (state === "done") refusal = `Already booked (shipment ${rec.shipment?.shipmentId}, waybill ${rec.waybill || "pending"}).`;
     else if (otherCarrier) refusal = otherCarrier;
-    else if (!sameOrder) refusal = "The Shiprocket order changed while booking. Reload and choose the carrier again.";
+    else if (!sameOrder) refusal = "The Delhivery Enterprise order changed while booking. Reload and choose the carrier again.";
     else if (state === "submitting") refusal = "This shipment is already being booked.";
     else if (state === "unknown_outcome" && !override)
-      refusal = "The last booking attempt timed out and may have gone through. Check the Shiprocket Cargo panel; an admin can then retry.";
+      refusal = "The last booking attempt timed out and may have gone through. Check the Delhivery Enterprise panel; an admin can then retry.";
     if (refusal) return rec;
     return {
       ...rec,
@@ -176,4 +176,4 @@ export async function GET(req: NextRequest, { params }: Params) {
 }
 
 /** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
-export const POST = withJuniorReview(postHandler, { label: "Shiprocket shipment booked" });
+export const POST = withJuniorReview(postHandler, { label: "Delhivery Enterprise shipment booked" });

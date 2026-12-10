@@ -1,5 +1,5 @@
 /**
- * Pure rules shared by the Delhivery and Shiprocket booking routes (no DB, no network), so they
+ * Pure rules shared by the Delhivery and Delhivery Enterprise booking routes (no DB, no network), so they
  * can be unit tested and both carriers apply exactly the same checks inside their row locks.
  */
 import type { DelhiveryShipmentRecord } from "@/lib/delhivery-types";
@@ -11,7 +11,7 @@ const asObject = (v: unknown): Record<string, any> => (v && typeof v === "object
 
 /** Manifest states in which a Delhivery LR may exist or is being created. */
 const DELHIVERY_LIVE_MANIFEST_STATES = new Set(["submitting", "pending", "unknown_outcome"]);
-/** Shipment states in which a Shiprocket pickup/LR may exist or is being created. */
+/** Shipment states in which a Delhivery Enterprise pickup/LR may exist or is being created. */
 const SHIPROCKET_LIVE_SHIPMENT_STATES = new Set(["done", "submitting", "unknown_outcome"]);
 
 /**
@@ -31,17 +31,17 @@ export function activeDelhiveryBooking(customData: CustomData): string | null {
   return null;
 }
 
-/** A Shiprocket shipment that blocks booking another carrier (booked, being booked, or unknown outcome). */
+/** A Delhivery Enterprise shipment that blocks booking another carrier (booked, being booked, or unknown outcome). */
 export function activeShiprocketBooking(customData: CustomData): string | null {
   const rec = asObject(asObject(customData).shiprocket) as ShiprocketShipmentRecord;
   const state = rec.shipment?.state;
   if (!state || !SHIPROCKET_LIVE_SHIPMENT_STATES.has(state)) return null;
-  // A shipment Shiprocket itself reports as cancelled no longer holds the order.
+  // A shipment Delhivery Enterprise itself reports as cancelled no longer holds the order.
   if (state === "done" && /^cancel/i.test(String(rec.tracking?.status || "").trim())) return null;
-  if (state === "done") return `Shiprocket Cargo (waybill ${rec.waybill || rec.lrn || "pending"})`;
+  if (state === "done") return `Delhivery Enterprise (waybill ${rec.waybill || rec.lrn || "pending"})`;
   return state === "unknown_outcome"
-    ? "Shiprocket Cargo (last booking attempt has an unknown outcome)"
-    : "Shiprocket Cargo (booking in progress)";
+    ? "Delhivery Enterprise (last booking attempt has an unknown outcome)"
+    : "Delhivery Enterprise (booking in progress)";
 }
 
 /** Refusal message when booking `carrier` would double-book an order already live with the other API carrier. */
@@ -49,18 +49,18 @@ export function otherCarrierRefusal(carrier: "delhivery" | "shiprocket", customD
   const other = carrier === "delhivery" ? activeShiprocketBooking(customData) : activeDelhiveryBooking(customData);
   if (!other) return null;
   return `This order is already booked with ${other}. Cancel that booking before booking ${
-    carrier === "delhivery" ? "Delhivery One" : "Shiprocket Cargo"
+    carrier === "delhivery" ? "Delhivery One" : "Delhivery Enterprise"
   }.`;
 }
 
-/** A live Delhivery or Shiprocket booking on the order (either carrier), or null. */
+/** A live Delhivery or Delhivery Enterprise booking on the order (either carrier), or null. */
 export function activeApiCarrierBooking(customData: CustomData): string | null {
   return activeDelhiveryBooking(customData) ?? activeShiprocketBooking(customData);
 }
 
 /**
  * Refusal message when putting an order on a Local trip would double-book it (it is live with
- * Delhivery or Shiprocket). Same wording style as otherCarrierRefusal.
+ * Delhivery or Delhivery Enterprise). Same wording style as otherCarrierRefusal.
  */
 export function localTripRefusal(customData: CustomData, roPoNumber?: string | null): string | null {
   const other = activeApiCarrierBooking(customData);

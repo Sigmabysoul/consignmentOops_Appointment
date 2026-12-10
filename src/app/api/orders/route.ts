@@ -11,9 +11,9 @@ import {
   BOOKING_FILTER_CONDITIONS,
   UPCOMING_FILTER_CONDITIONS,
   APPOINTMENT_FILTER_CONDITIONS,
-  APPOINTMENT_NO_SLIP_CONDITION,
-  APPOINTMENT_HAS_SLIP_CONDITION,
-  APPOINTMENT_POD_PENDING_CONDITION,
+  APPOINTMENT_SUBVIEWS,
+  appointmentSubviewCondition,
+  type AppointmentSubview,
   IN_TRANSIT_ORDER_STATUSES,
   actualPickupInRange,
   getActualPickupDate,
@@ -71,7 +71,9 @@ export async function GET(req: NextRequest) {
     // Appointment desk split: "no_slip" = not booked (no appointment date, no slip), "booked" (date entered or slip on file)
     // or "pod_pending" (marked delivered, POD still to upload)
     const apptParam = (searchParams.get("appt") || "no_slip").toLowerCase();
-    const apptView = apptParam === "booked" || apptParam === "pod_pending" ? apptParam : "no_slip";
+    const apptView: AppointmentSubview = (APPOINTMENT_SUBVIEWS as readonly string[]).includes(apptParam)
+      ? (apptParam as AppointmentSubview)
+      : "no_slip";
 
     // Drafts, New, cancelled and archived orders never reach the Appointment app
     const whereConditions: any = {
@@ -102,11 +104,7 @@ export async function GET(req: NextRequest) {
     } else if (tab === "appointment") {
       whereConditions.AND.push(
         ...APPOINTMENT_FILTER_CONDITIONS,
-        apptView === "booked"
-          ? APPOINTMENT_HAS_SLIP_CONDITION
-          : apptView === "pod_pending"
-          ? APPOINTMENT_POD_PENDING_CONDITION
-          : APPOINTMENT_NO_SLIP_CONDITION
+        appointmentSubviewCondition(apptView)
       );
     } else if (TAB_METRIC_ALIASES[tab]) {
       whereConditions.AND.push(...(getMetricConditions(TAB_METRIC_ALIASES[tab], metricWindow) || []));

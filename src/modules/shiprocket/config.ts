@@ -1,5 +1,5 @@
 /**
- * Shiprocket Cargo (B2B) configuration. Server-side only.
+ * Delhivery Enterprise (B2B) configuration. Server-side only.
  *
  * API: https://api-cargo.shiprocket.in (OpenAPI spec in api_docs/shiprocket_cargo_openapi.json).
  * Auth: a long-lived REFRESH token (1 year) is exchanged for a 1-day ACCESS token.
@@ -20,7 +20,7 @@ export const SHIPROCKET_PATHS = {
   getShipment: (shipmentId: number | string) => `/api/external/get_shipment/${encodeURIComponent(String(shipmentId))}`,
 } as const;
 
-/** Shiprocket's own limits for logged-in users are 200/min; we stay well under. */
+/** Delhivery Enterprise's own limits for logged-in users are 200/min; we stay well under. */
 export const SHIPROCKET_RATE_LIMITS = {
   windowMs: 60 * 1000,
   charges: 150,
@@ -101,7 +101,7 @@ export function getShiprocketConfig(): ShiprocketConfig {
   const clientId = Number(process.env.SHIPROCKET_CLIENT_ID);
   if (!refreshToken || !(clientId > 0)) {
     throw new ShiprocketConfigError(
-      "Shiprocket Cargo is not configured: set SHIPROCKET_REFRESH_TOKEN and SHIPROCKET_CLIENT_ID on the server."
+      "Delhivery Enterprise is not configured: set SHIPROCKET_REFRESH_TOKEN and SHIPROCKET_CLIENT_ID on the server."
     );
   }
   return {

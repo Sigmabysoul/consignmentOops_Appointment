@@ -1,5 +1,5 @@
 /**
- * One function per Shiprocket Cargo endpoint, plus pure body builders that validate input
+ * One function per Delhivery Enterprise endpoint, plus pure body builders that validate input
  * against the documented mandatory fields. Responses are returned raw; mappers.ts types them.
  * Land only: mode_name is always "surface".
  */
@@ -13,7 +13,7 @@ const PHONE_RE = /^[6-9]\d{9}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Shiprocket requires an e-way bill above this invoice value (₹). */
+/** Delhivery Enterprise requires an e-way bill above this invoice value (₹). */
 export const EWAY_BILL_THRESHOLD = 50_000;
 
 function invalid(message: string): never {
@@ -174,7 +174,7 @@ export function buildOrderCreationBody(input: OrderCreationInput, config: Shipro
 }
 
 export function createOrder(input: OrderCreationInput, config: ShiprocketConfig = getShiprocketConfig()): Promise<ShiprocketResponse> {
-  if (!config.bookingEnabled) throw new ShiprocketError("booking_disabled", "Shiprocket booking is disabled.");
+  if (!config.bookingEnabled) throw new ShiprocketError("booking_disabled", "Delhivery Enterprise booking is disabled.");
   return shiprocketRequest({ method: "POST", path: SHIPROCKET_PATHS.orderCreation, json: buildOrderCreationBody(input, config) }, config);
 }
 
@@ -191,7 +191,7 @@ export interface ShipmentCreationInput {
 }
 
 export function buildShipmentBody(input: ShipmentCreationInput, config: ShiprocketConfig) {
-  if (!Number.isInteger(input.orderId) || input.orderId <= 0) invalid("Shiprocket order id is missing.");
+  if (!Number.isInteger(input.orderId) || input.orderId <= 0) invalid("Delhivery Enterprise order id is missing.");
   if (!Number.isInteger(input.modeId) || !Number.isInteger(input.deliveryPartnerId)) invalid("Choose a carrier first.");
   if (!(input.invoice.value > 0)) invalid("Invoice value must be greater than 0.");
   const eway = String(input.ewayBillNo || "").replace(/\s/g, "");
@@ -215,7 +215,7 @@ export function buildShipmentBody(input: ShipmentCreationInput, config: Shiprock
 }
 
 export function createShipment(input: ShipmentCreationInput, config: ShiprocketConfig = getShiprocketConfig()): Promise<ShiprocketResponse> {
-  if (!config.bookingEnabled) throw new ShiprocketError("booking_disabled", "Shiprocket booking is disabled.");
+  if (!config.bookingEnabled) throw new ShiprocketError("booking_disabled", "Delhivery Enterprise booking is disabled.");
   return shiprocketRequest({ method: "POST", path: SHIPROCKET_PATHS.shipmentCreation, json: buildShipmentBody(input, config) }, config);
 }
 

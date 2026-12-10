@@ -6,7 +6,7 @@ import { mergeHistory, notConfiguredResponse, nowIso, readShiprocket, requireLog
 export const dynamic = "force-dynamic";
 const MAX_PER_RUN = 100;
 
-/** POST /api/shiprocket/track-all — refreshes every active Shiprocket waybill (not delivered / cancelled). */
+/** POST /api/shiprocket/track-all — refreshes every active Delhivery Enterprise waybill (not delivered / cancelled). */
 export async function POST(req: NextRequest) {
   const user = await requireLogisticsUser(req);
   if (user instanceof NextResponse) return user;

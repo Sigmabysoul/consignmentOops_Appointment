@@ -1,5 +1,5 @@
 /**
- * Shiprocket Cargo (B2B) integration. Server-side only.
+ * Delhivery Enterprise (B2B) integration. Server-side only.
  * Spec: api_docs/shiprocket_cargo_openapi.json
  */
 export * from "./config";

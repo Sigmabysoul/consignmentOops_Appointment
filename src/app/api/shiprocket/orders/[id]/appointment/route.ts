@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/shiprocket/orders/:id/appointment
  * Body: { start: "YYYY-MM-DDTHH:MM", end: "YYYY-MM-DDTHH:MM", poExpiryDate?: "YYYY-MM-DD" }
- * Sends the delivery appointment to Shiprocket and mirrors date + slot onto the order.
+ * Sends the delivery appointment to Delhivery Enterprise and mirrors date + slot onto the order.
  */
 async function postHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -27,7 +27,7 @@ async function postHandler(req: NextRequest, { params }: { params: Promise<{ id:
   const { user, order } = ctx;
   const rec0 = readShiprocket(order);
   if (rec0.shipment?.state !== "done" || !rec0.shipment.shipmentId) {
-    return NextResponse.json({ error: "Book the Shiprocket shipment before adding an appointment." }, { status: 409 });
+    return NextResponse.json({ error: "Book the Delhivery Enterprise shipment before adding an appointment." }, { status: 409 });
   }
   const notConfigured = notConfiguredResponse();
   if (notConfigured) return notConfigured;
@@ -62,4 +62,4 @@ async function postHandler(req: NextRequest, { params }: { params: Promise<{ id:
 }
 
 /** Junior logistics manager: recorded as "Needs approval" once it succeeds. */
-export const POST = withJuniorReview(postHandler, { label: "Shiprocket appointment booked" });
+export const POST = withJuniorReview(postHandler, { label: "Delhivery Enterprise appointment booked" });

@@ -5,12 +5,13 @@
  * - shippingLabelBarcodes: the expected courier AWBs that BoxTrace dispatch scans are checked
  *   against (operators must physically scan the label, so they must not be able to read them).
  * - ekartDocket / omFirstLabel / omLastLabel / handoverLabelIds: the seeds the box labels are
- *   generated from (Ekart = docket + 0001..), i.e. the same AWBs in another form.
+ *   generated from (Ekart = docket + 0001.., Pickrr = master-1..), i.e. the same AWBs in another form.
  */
 export const SERVER_ONLY_CUSTOM_DATA_KEYS = [
   "cancelOtp",
   "shippingLabelBarcodes",
   "ekartDocket",
+  "pickrrMaster",
   "omFirstLabel",
   "omLastLabel",
   "handoverLabelIds",

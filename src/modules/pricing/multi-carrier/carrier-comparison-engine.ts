@@ -22,7 +22,7 @@ export interface CarrierRatePreset {
   estimatedTransitDays: string;
   isActive: boolean;
   isCustomCarrier?: boolean;
-  /** No fixed rate card: prices come only from the carrier's live API (e.g. Shiprocket Cargo). */
+  /** No fixed rate card: prices come only from the carrier's live API (e.g. Delhivery Enterprise). */
   liveQuoteOnly?: boolean;
   note?: string;
   /**
@@ -148,9 +148,9 @@ export const DEFAULT_CARRIER_PRESETS: CarrierRatePreset[] = [
   },
   {
     id: "carrier-shiprocket-cargo",
-    name: "Shiprocket Cargo",
+    name: "Delhivery Enterprise",
     slug: "shiprocket-cargo",
-    serviceType: "Shiprocket Cargo B2B",
+    serviceType: "Delhivery Enterprise B2B",
     baseRatePerKg: 0,
     minChargeableWeightKg: 0,
     minFreightAmount: 0,
@@ -161,7 +161,7 @@ export const DEFAULT_CARRIER_PRESETS: CarrierRatePreset[] = [
     estimatedTransitDays: "Live quote",
     isActive: true,
     liveQuoteOnly: true,
-    note: "Aggregator: compares several surface carriers live through the Shiprocket Cargo API",
+    note: "Aggregator: compares several surface carriers live through the Delhivery Enterprise API",
   },
 ];
 
@@ -307,7 +307,7 @@ export function buildPresetChargeLines(
  * 1. All shipments are done by land (no air travel).
  * 2. Amazon VC & FBA: Only Amazon ATS.
  * 3. Flipkart FBF & FKSB: Only Ekart.
- * 4. Rest (Swiggy, Blinkit, Flipkart Minutes, etc.): Delhivery One, OM Logistics and Shiprocket Cargo.
+ * 4. Rest (Swiggy, Blinkit, Flipkart Minutes, etc.): Delhivery One, OM Logistics and Delhivery Enterprise.
  */
 export function compareShippingCarriers(
   input: OmDeliveryInput,

@@ -653,7 +653,7 @@ export function ShippingPresetsModal({
                   </div>
 
                   <div className="space-y-3">
-                    {/* Live-quote carriers (Shiprocket Cargo) have no rate card to edit */}
+                    {/* Live-quote carriers (Delhivery Enterprise) have no rate card to edit */}
                     {carrierPresets.map((carrier, idx) => carrier.liveQuoteOnly ? null : (
                       <div
                         key={carrier.id || idx}

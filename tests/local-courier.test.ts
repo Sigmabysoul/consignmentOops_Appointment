@@ -65,7 +65,8 @@ describe("Adding Local did not loosen the channel rules", () => {
     assert.deepStrictEqual(getAllowedCouriersForChannel("SWIGGY"), [
       "Delhivery One",
       "OM Logistics",
-      "Shiprocket Cargo",
+      "Delhivery Enterprise",
+      "Pickrr",
     ]);
     for (const channel of ALL_CHANNELS) {
       assert.ok(
@@ -98,7 +99,7 @@ describe("Local means no carrier booking and no shipping label", () => {
     for (const name of ["Local", "local", " LOCAL ", "lOcAl"]) {
       assert.ok(isLocalCourier(name), name);
     }
-    for (const name of ["Delhivery One", "Ekart", "Amazon ATS", "Shiprocket Cargo", "Blue Dart", "", null, undefined]) {
+    for (const name of ["Delhivery One", "Ekart", "Amazon ATS", "Delhivery Enterprise", "Blue Dart", "", null, undefined]) {
       assert.ok(!isLocalCourier(name as any), String(name));
     }
   });
@@ -108,7 +109,7 @@ describe("Local means no carrier booking and no shipping label", () => {
     assert.strictEqual(requiresCarrierBooking("local"), false);
     assert.strictEqual(requiresCarrierBooking("Delhivery One"), true);
     assert.strictEqual(requiresCarrierBooking("Delhivery"), true);
-    assert.strictEqual(requiresCarrierBooking("Shiprocket Cargo"), true);
+    assert.strictEqual(requiresCarrierBooking("Delhivery Enterprise"), true);
     // Nothing selected is not a booking either.
     assert.strictEqual(requiresCarrierBooking(""), false);
     assert.strictEqual(requiresCarrierBooking(null), false);

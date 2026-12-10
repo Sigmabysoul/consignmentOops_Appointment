@@ -311,7 +311,7 @@ describe("OM Logistics Pure Pricing Module — Specification Verification", () =
         rovCover: "none",
       });
 
-      // 4 rate-card land carriers + Shiprocket Cargo (live quote only, no air express)
+      // 4 rate-card land carriers + Delhivery Enterprise (live quote only, no air express)
       assert.strictEqual(comparison.carriers.length, 5);
       assert.strictEqual(comparison.carriers.filter((c) => !c.liveQuoteOnly).length, 4);
       assert.strictEqual(comparison.carriers.some((c) => c.isAirExpress), false, "No air carriers allowed per Rule 1");
@@ -341,7 +341,7 @@ describe("OM Logistics Pure Pricing Module — Specification Verification", () =
       assert.strictEqual(fkComp.carriers.length, 1);
       assert.strictEqual(fkComp.carriers[0].name, "Ekart");
 
-      // Swiggy -> only Delhivery One, OM Logistics and Shiprocket Cargo
+      // Swiggy -> only Delhivery One, OM Logistics and Delhivery Enterprise
       const swiggyComp = compareShippingCarriers(
         { state: "Maharashtra", weightKg: 100, mode: "surface" },
         { channel: "SWIGGY" }
@@ -350,7 +350,7 @@ describe("OM Logistics Pure Pricing Module — Specification Verification", () =
       const names = swiggyComp.carriers.map((c) => c.name);
       assert.ok(names.includes("OM Logistics"));
       assert.ok(names.includes("Delhivery One"));
-      assert.ok(names.includes("Shiprocket Cargo"));
+      assert.ok(names.includes("Delhivery Enterprise"));
     });
   });
 

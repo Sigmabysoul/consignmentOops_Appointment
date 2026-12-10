@@ -55,6 +55,17 @@ export const IN_TRANSIT_COURIER_STATUSES = [
 export const IN_TRANSIT_ORDER_STATUSES = ["In Transit", "in transit", "IN TRANSIT", "Dispatched", "dispatched"];
 export const DELIVERED_STATUSES = ["Delivered", "delivered", "DELIVERED"];
 /**
+ * Delivery exceptions set from the Appointment desk (courierStatus, the shipment milestone this app
+ * owns; the main app already offers "RTO" there). The order was picked up, so it stays on the
+ * Appointment desk, in its own list: Undelivered (can still be delivered or go RTO) and RTO (final
+ * for this desk, only listed).
+ */
+export const UNDELIVERED_STATUS = "Undelivered";
+export const RTO_STATUS = "RTO";
+export const UNDELIVERED_STATUSES = ["Undelivered", "undelivered", "UNDELIVERED"];
+export const RTO_STATUSES = ["RTO", "rto", "Rto"];
+const DELIVERY_EXCEPTION_STATUSES = [...UNDELIVERED_STATUSES, ...RTO_STATUSES];
+/**
  * Marked delivered by logistics, POD not uploaded yet. Still open: it stays on the Appointment desk
  * (and in the main app's In Transit tab) and becomes Delivered only when the POD is uploaded.
  */
@@ -63,7 +74,7 @@ export const POD_PENDING_STATUS = "POD Pending";
 export const GRN_ISSUE_STATUSES = ["GRN Issue", "GRN ISSUE", "grn issue"];
 export const PACKED_ORDER_STATUSES = ["Packed", "packed", "PACKED"];
 const BOOKING_EXCLUDED_COURIER_STATUSES = [
-  ...IN_TRANSIT_COURIER_STATUSES, ...DELIVERED_STATUSES, "Cancelled", "cancelled", ...GRN_ISSUE_STATUSES,
+  ...IN_TRANSIT_COURIER_STATUSES, ...DELIVERY_EXCEPTION_STATUSES, ...DELIVERED_STATUSES, "Cancelled", "cancelled", ...GRN_ISSUE_STATUSES,
 ];
 const BOOKING_EXCLUDED_ORDER_STATUSES = [
   ...IN_TRANSIT_ORDER_STATUSES, ...POD_PENDING_STATUSES, ...DELIVERED_STATUSES, "Cancelled", "CANCELLED", "Archive", "ARCHIVED",
@@ -89,6 +100,7 @@ const FULFILMENT_NOT_DISPATCHED: Prisma.ConsignmentOrderWhereInput = {
 export const IN_TRANSIT_MARKER_CONDITION: Prisma.ConsignmentOrderWhereInput = {
   OR: [
     { courierStatus: { in: IN_TRANSIT_COURIER_STATUSES } },
+    { courierStatus: { in: DELIVERY_EXCEPTION_STATUSES } },
     { status: { in: IN_TRANSIT_ORDER_STATUSES } },
     { status: { in: POD_PENDING_STATUSES } },
     { pickupDone: true },
@@ -162,12 +174,23 @@ export const UPCOMING_FILTER_CONDITIONS: Prisma.ConsignmentOrderWhereInput[] = [
 /** OrderDocument.docType values of an appointment slip (same as the APPOINTMENT_SLIP slot in order-documents.ts). */
 export const APPOINTMENT_SLIP_DOC_TYPES = ["APPOINTMENT_SLIP", "APPOINTMENT_PASS"];
 
+/** Appointment desk split: undelivered (delivery attempt failed / refused), not RTO yet. */
+export const APPOINTMENT_UNDELIVERED_CONDITION: Prisma.ConsignmentOrderWhereInput = {
+  courierStatus: { in: UNDELIVERED_STATUSES },
+};
+/** Appointment desk split: returned to origin. */
+export const APPOINTMENT_RTO_CONDITION: Prisma.ConsignmentOrderWhereInput = {
+  courierStatus: { in: RTO_STATUSES },
+};
+const NOT_DELIVERY_EXCEPTION: Prisma.ConsignmentOrderWhereInput = {
+  OR: [{ courierStatus: null }, { courierStatus: { notIn: DELIVERY_EXCEPTION_STATUSES } }],
+};
 /** Appointment desk split: marked delivered, POD still to upload. */
 export const APPOINTMENT_POD_PENDING_CONDITION: Prisma.ConsignmentOrderWhereInput = {
-  status: { in: POD_PENDING_STATUSES },
+  AND: [{ status: { in: POD_PENDING_STATUSES } }, NOT_DELIVERY_EXCEPTION],
 };
 const NOT_POD_PENDING: Prisma.ConsignmentOrderWhereInput = {
-  OR: [{ status: null }, { status: { notIn: POD_PENDING_STATUSES } }],
+  AND: [{ OR: [{ status: null }, { status: { notIn: POD_PENDING_STATUSES } }] }, NOT_DELIVERY_EXCEPTION],
 };
 /**
  * Appointment desk split: picked up, appointment NOT booked yet (needs action).
@@ -197,7 +220,18 @@ export const APPOINTMENT_HAS_SLIP_CONDITION: Prisma.ConsignmentOrderWhereInput =
 export const APPOINTMENT_NOT_BOOKED_CONDITION = APPOINTMENT_NO_SLIP_CONDITION;
 export const APPOINTMENT_BOOKED_CONDITION = APPOINTMENT_HAS_SLIP_CONDITION;
 
-export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked", "pod_pending"] as const;
+export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked", "pod_pending", "undelivered", "rto"] as const;
+
+/** The where-condition of one Appointment desk list. */
+export function appointmentSubviewCondition(view: AppointmentSubview): Prisma.ConsignmentOrderWhereInput {
+  switch (view) {
+    case "booked": return APPOINTMENT_HAS_SLIP_CONDITION;
+    case "pod_pending": return APPOINTMENT_POD_PENDING_CONDITION;
+    case "undelivered": return APPOINTMENT_UNDELIVERED_CONDITION;
+    case "rto": return APPOINTMENT_RTO_CONDITION;
+    default: return APPOINTMENT_NO_SLIP_CONDITION;
+  }
+}
 export type AppointmentSubview = (typeof APPOINTMENT_SUBVIEWS)[number];
 
 /**
@@ -286,6 +320,7 @@ const fulfilmentOf = (o: OrderStageFields) => (o.customData as Record<string, un
 export function hasInTransitMarker(o: OrderStageFields): boolean {
   return (
     inList(IN_TRANSIT_COURIER_STATUSES, o.courierStatus) ||
+    inList(DELIVERY_EXCEPTION_STATUSES, o.courierStatus) ||
     inList(IN_TRANSIT_ORDER_STATUSES, o.status) ||
     inList(POD_PENDING_STATUSES, o.status) ||
     o.pickupDone === true ||
@@ -340,7 +375,33 @@ export function isOnUpcomingDesk(o: OrderStageFields): boolean {
 
 /** Marked delivered, POD not uploaded yet. Mirrors APPOINTMENT_POD_PENDING_CONDITION. */
 export function isPodPendingOrder(o: OrderStageFields): boolean {
-  return inList(POD_PENDING_STATUSES, o.status);
+  return inList(POD_PENDING_STATUSES, o.status) && !isUndeliveredOrder(o) && !isRtoOrder(o);
+}
+
+/** Mirrors APPOINTMENT_UNDELIVERED_CONDITION. */
+export function isUndeliveredOrder(o: OrderStageFields): boolean {
+  return inList(UNDELIVERED_STATUSES, o.courierStatus);
+}
+
+/** Mirrors APPOINTMENT_RTO_CONDITION. */
+export function isRtoOrder(o: OrderStageFields): boolean {
+  return inList(RTO_STATUSES, o.courierStatus);
+}
+
+export type DeliveryOutcomeTarget = "UNDELIVERED" | "RTO";
+
+/**
+ * Moves allowed from the Appointment desk: an open, booked-or-not, not-delivered order →
+ * Undelivered or RTO; Undelivered → RTO. RTO is final here (Delivered from Undelivered goes
+ * through Mark delivered). Returns the refusal message, or null when allowed.
+ */
+export function deliveryOutcomeRefusal(o: OrderStageFields, target: DeliveryOutcomeTarget): string | null {
+  if (isClosedOrder(o)) return `This order is already "${o.status || o.courierStatus}".`;
+  if (!isOnAppointmentDesk(o)) return "Only picked-up (in transit) orders can be moved to Undelivered or RTO.";
+  if (isRtoOrder(o)) return "This order is already RTO.";
+  if (target === "UNDELIVERED" && isUndeliveredOrder(o)) return "This order is already Undelivered.";
+  if (isPodPendingOrder(o)) return "This order was marked delivered (POD pending); upload the POD instead.";
+  return null;
 }
 
 /** True when an appointment slip is among the loaded documents (the slip part of APPOINTMENT_HAS_SLIP_CONDITION). */

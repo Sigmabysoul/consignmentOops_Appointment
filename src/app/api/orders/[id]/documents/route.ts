@@ -16,7 +16,7 @@ import {
 } from "@/lib/order-documents";
 import { invoicePoMismatch, readTaxInvoiceText, looksLikeTaxInvoice } from "@/lib/tax-invoice-reader";
 import { pdfToLayoutText } from "@/lib/server/pdf-text";
-import { syncInvoiceFromDocuments } from "@/lib/server/invoice-sync";
+import { syncInvoiceFromDocuments, syncOrderValueEstimate } from "@/lib/server/invoice-sync";
 import { ewayBillNumberOnFile, mentionsEwayBill, readEwayBillText } from "@/lib/eway-bill-reader";
 import { withJuniorReview } from "@/lib/junior-review-route";
 
@@ -75,6 +75,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       return null;
     });
 
+    // No tax invoice yet: the value printed on the RO / PO, for rate comparison only.
+    const orderValue = invoice?.value
+      ? null
+      : await syncOrderValueEstimate(id).catch((e) => {
+          console.error("[documents] order value read failed:", e);
+          return null;
+        });
+
     const docTypes = DOCUMENT_SLOTS.flatMap((s) => s.docTypes);
     const docs = await db.orderDocument.findMany({
       where: { orderId: id, docType: { in: docTypes } },
@@ -98,6 +106,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       shippingLabelBarcodeCount: Array.isArray(barcodes) ? barcodes.length : 0,
       ewayBillNumber: ewayBillNumberOnFile(custom),
       invoice,
+      orderValue,
     });
   } catch (error: any) {
     console.error("[documents] list failed:", error);

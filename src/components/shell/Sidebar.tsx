@@ -5,6 +5,8 @@
  * - Expanded (228px) or collapsed to an icon rail (64px); collapsed + hover = temporary peek.
  * - A section with pages opens in place (one section open at a time); the active page is
  *   highlighted, sub-pages show a dot.
+ * - Hovering a section opens it; moving the pointer off it closes it again, back to the section
+ *   that holds the current page (or the one last clicked open).
  * - Counts come from the stats API; red pills mean work is waiting.
  */
 import React, { useEffect, useState } from "react";
@@ -72,6 +74,8 @@ export function Sidebar({ items, activeKey, counts, pinned, onTogglePinned, mobi
   const [hovered, setHovered] = useState(false);
   const parentOfActive = findParent(activeKey, items)?.key ?? null;
   const [openSection, setOpenSection] = useState<string | null>(parentOfActive);
+  /** Section under the pointer: shown open while hovered, overriding openSection. */
+  const [hoverSection, setHoverSection] = useState<string | null>(null);
   useEffect(() => {
     if (parentOfActive) setOpenSection(parentOfActive);
   }, [parentOfActive]);
@@ -129,14 +133,23 @@ export function Sidebar({ items, activeKey, counts, pinned, onTogglePinned, mobi
 
   const renderSection = (item: NavItem) => {
     const Icon = item.icon ? ICONS[item.icon] : Package;
-    const open = openSection === item.key && expanded;
+    const open = expanded && (hoverSection ? hoverSection === item.key : openSection === item.key);
     const holdsActive = parentOfActive === item.key;
     const waiting = sectionAlert(item);
     return (
-      <div key={item.key} className="space-y-0.5">
+      <div
+        key={item.key}
+        className="space-y-0.5"
+        onMouseEnter={() => setHoverSection(item.key)}
+        onMouseLeave={() => setHoverSection((k) => (k === item.key ? null : k))}
+      >
         <button
           type="button"
-          onClick={() => setOpenSection(open ? null : item.key)}
+          onClick={() => {
+            // Clicking keeps the choice once the pointer leaves (hover alone does not)
+            setHoverSection(null);
+            setOpenSection(open ? null : item.key);
+          }}
           aria-expanded={open}
           title={expanded ? undefined : item.label}
           className={`relative flex h-9 w-full cursor-pointer items-center rounded-md px-2.5 text-left text-[12.5px] font-medium transition-colors ${
@@ -166,7 +179,10 @@ export function Sidebar({ items, activeKey, counts, pinned, onTogglePinned, mobi
 
       <aside
         onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
+        onMouseLeave={() => {
+          setHovered(false);
+          setHoverSection(null);
+        }}
         style={{ width: expanded ? SIDEBAR_EXPANDED : SIDEBAR_COLLAPSED }}
         className={`fixed inset-y-0 left-0 z-50 flex flex-col overflow-hidden border-r-2 border-brand-500 bg-[#1f222e] text-white transition-[width,transform] duration-200 ease-out ${
           mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"

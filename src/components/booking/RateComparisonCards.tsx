@@ -71,7 +71,7 @@ const TAG_STYLE: Record<RateCard["tags"][number]["tone"], string> = {
 /**
  * One order's freight quote as carrier cards: each card shows its total and transit up top, then
  * every charge line, GST and billed weight, and ends with its Assign (or Book) button. Carriers
- * priced by a live API (Shiprocket) get one card per serviceable carrier once rates are fetched.
+ * priced by a live API (Delhivery Enterprise) get one card per serviceable carrier once rates are fetched.
  * The lowest total across all cards is highlighted.
  */
 export function RateComparisonCards({

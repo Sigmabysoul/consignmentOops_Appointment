@@ -11,7 +11,6 @@ import { BoxDimensionCopyHelper } from "@/components/booking/BoxDimensionCopyHel
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { ConsignmentStatusStack } from "@/components/booking/ConsignmentStatusStack";
 import { useToast } from "@/components/ui/Toast";
 import {
   Calendar,
@@ -27,7 +26,6 @@ import {
   ArrowRight,
   Lock,
   Calculator,
-  ListChecks,
   X,
 } from "lucide-react";
 import { PlannedPickupCell } from "@/components/booking/PlannedPickupCell";
@@ -150,12 +148,6 @@ export function BookingView({
                     <span>Planned pickup</span>
                   </div>
                 </th>
-                <th className="ui-th whitespace-nowrap">
-                  <div className="flex items-center gap-1.5">
-                    <ListChecks className="h-3.5 w-3.5 text-slate-400" />
-                    <span>Statuses</span>
-                  </div>
-                </th>
                 <th className="ui-th min-w-[200px] whitespace-nowrap">
                   <div className="flex items-center gap-1.5">
                     <Layers className="h-3.5 w-3.5 text-slate-400" />
@@ -172,7 +164,7 @@ export function BookingView({
             <tbody>
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={8}>
+                  <td colSpan={7}>
                     <div className="ui-empty">
                       <Truck className="h-8 w-8 stroke-[1.5] text-slate-300" />
                       <p className="font-medium text-slate-700">No fully packed orders waiting for pickup</p>
@@ -252,6 +244,15 @@ export function BookingView({
                             </button>
                           </div>
 
+                          {/* Every order on this desk is fully packed in the main app */}
+                          <span
+                            className="inline-flex w-fit items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700"
+                            title="Fully packed in the consignment app"
+                          >
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                            Packed
+                          </span>
+
                           <div className="flex flex-wrap items-center gap-1.5">
                             <ChannelBadge channel={order.channel} size="sm" />
                             {order.invoiceNo && (
@@ -278,11 +279,6 @@ export function BookingView({
                       {/* Planned pickup date (this app only; moving it records a reschedule) */}
                       <td className="ui-td cursor-default" onClick={(e) => e.stopPropagation()}>
                         <PlannedPickupCell order={order} onSaved={onOrderUpdated} />
-                      </td>
-
-                      {/* Column 2: statuses mirrored from the Consignment app (read-only badges) */}
-                      <td className="ui-td">
-                        <ConsignmentStatusStack order={order} />
                       </td>
 
                       {/* Column 3: box dimensions (1-click copy wizard) */}

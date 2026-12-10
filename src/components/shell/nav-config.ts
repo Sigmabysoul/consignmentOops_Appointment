@@ -17,6 +17,8 @@ export type CountKey =
   | "appointmentNoSlipCount"
   | "appointmentBookedCount"
   | "appointmentPodPendingCount"
+  | "appointmentUndeliveredCount"
+  | "appointmentRtoCount"
   | "approvals";
 
 export type ShellCounts = Partial<Pick<DashboardStats, Exclude<CountKey, "approvals">>> & { approvals?: number | null };
@@ -71,12 +73,14 @@ export const NAV: NavItem[] = [
   },
   {
     key: "appointments",
-    label: "Appointments",
+    label: "IN-TRANSIT",
     icon: "calendar",
     children: [
       { key: "appt-no-slip", label: "Not booked", target: { view: "appointment", appt: "no_slip" }, count: "appointmentNoSlipCount", alert: true, hint: "Picked up, no appointment date or slip yet" },
       { key: "appt-booked", label: "Appointment booked", target: { view: "appointment", appt: "booked" }, count: "appointmentBookedCount", hint: "Appointment date entered or slip on file (slip optional)" },
       { key: "appt-pod", label: "POD pending", target: { view: "appointment", appt: "pod_pending" }, count: "appointmentPodPendingCount", alert: true, hint: "Delivered, proof of delivery still to upload" },
+      { key: "appt-undelivered", label: "Undelivered", target: { view: "appointment", appt: "undelivered" }, count: "appointmentUndeliveredCount", alert: true, hint: "Delivery failed: deliver again or send RTO" },
+      { key: "appt-rto", label: "RTO", target: { view: "appointment", appt: "rto" }, count: "appointmentRtoCount", hint: "Returned to origin" },
     ],
   },
   {

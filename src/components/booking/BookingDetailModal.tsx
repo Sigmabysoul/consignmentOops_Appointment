@@ -61,6 +61,7 @@ import {
   findPincode,
 } from "@/lib/order-logistics-autofill";
 import { formatCbm, summarizeCartons } from "@/lib/dimension-helper";
+import { describeOrderValueEstimate, orderValueEstimateOf, type OrderValueEstimate } from "@/lib/order-value-reader";
 import type { UnifiedShippingPresets } from "@/lib/shipping-presets-storage";
 
 interface BookingDetailModalProps {
@@ -104,6 +105,9 @@ export function BookingDetailModal({
   const [invoiceSource, setInvoiceSource] = useState<{ number: string | null; fileName: string | null } | null>(null);
   const [invoiceUploading, setInvoiceUploading] = useState(false);
   const [invoiceProblem, setInvoiceProblem] = useState<string | null>(null);
+  // No tax invoice yet: the value read from the RO / PO (or another order document), so rates can
+  // be compared early. Shown as such and never handed to a carrier booking form.
+  const [valueEstimate, setValueEstimate] = useState<OrderValueEstimate | null>(null);
   const invoiceInput = useRef<HTMLInputElement | null>(null);
 
   // Selection & Saving state
@@ -126,8 +130,11 @@ export function BookingDetailModal({
     setAppointmentDelivery(initial.appointmentDelivery ?? true);
     setRovCover(initial.rovCover || "shipper");
     setDelhiveryRisk(readDelhiveryRecord(order).estimate?.risk ?? "shipper");
-    setInvoiceValue(Number(Number(initial.invoiceValue || 0).toFixed(2)));
-    setInvoiceSource(getOrderInvoiceSource(order));
+    const fromInvoice = getOrderInvoiceSource(order);
+    const estimate = fromInvoice ? null : orderValueEstimateOf(order);
+    setInvoiceValue(Number(Number(estimate ? estimate.value : initial.invoiceValue || 0).toFixed(2)));
+    setInvoiceSource(fromInvoice);
+    setValueEstimate(estimate);
     setInvoiceProblem(null);
     setHamali(0);
     setOdaWarehouseChoice(null);
@@ -148,9 +155,16 @@ export function BookingDetailModal({
         if (inv && typeof inv.value === "number" && inv.value > 0) {
           setInvoiceValue(Number(inv.value.toFixed(2)));
           setInvoiceSource({ number: inv.number ?? null, fileName: inv.fileName ?? null });
+          setValueEstimate(null);
           setInvoiceProblem(null);
-        } else if (inv?.problem) {
-          setInvoiceProblem(inv.problem);
+        } else {
+          if (inv?.problem) setInvoiceProblem(inv.problem);
+          const est = data?.orderValue;
+          if (est && typeof est.value === "number" && est.value > 0) {
+            setValueEstimate(est);
+            // Only fill an empty field: never overwrite a value the operator typed
+            setInvoiceValue((v) => (v > 0 ? v : Number(est.value.toFixed(2))));
+          }
         }
       })
       .catch(() => {});
@@ -254,6 +268,11 @@ export function BookingDetailModal({
     }
   };
 
+  // The value shown is the RO / PO estimate (not typed over, no invoice): compare rates with it, but
+  // carrier booking forms start empty so the real invoice value is entered there.
+  const usingEstimate = !invoiceSource && !!valueEstimate && Number(invoiceValue.toFixed(2)) === Number(valueEstimate.value.toFixed(2));
+  const bookingInvoiceValue = usingEstimate ? 0 : Number(Number(invoiceValue).toFixed(2)) || 0;
+
   // Upload the tax invoice; the server reads its total and saves it on the order.
   const handleInvoiceUpload = async (file: File | undefined | null) => {
     if (!file) return;
@@ -270,6 +289,7 @@ export function BookingDetailModal({
       if (inv && typeof inv.value === "number") {
         setInvoiceValue(Number(inv.value.toFixed(2)));
         setInvoiceSource({ number: inv.number ?? null, fileName: file.name });
+        setValueEstimate(null);
         showToast(`Invoice${inv.number ? ` ${inv.number}` : ""} read: ₹${inv.value.toLocaleString("en-IN", { minimumFractionDigits: 2 })}`, "success");
         onOrderUpdated();
       } else {
@@ -435,7 +455,7 @@ export function BookingDetailModal({
                   />
                 </label>
                 <label className="block">
-                  <span className="ui-label" title="Shipper / carrier risk % is charged by OM Logistics only. Shiprocket prices risk itself; Delhivery has its own shipper / carrier risk choice on its quote card.">ROV insurance (OM only)</span>
+                  <span className="ui-label" title="Shipper / carrier risk % is charged by OM Logistics only. Delhivery Enterprise prices risk itself; Delhivery has its own shipper / carrier risk choice on its quote card.">ROV insurance (OM only)</span>
                   <select
                     value={rovCover}
                     onChange={(e) => setRovCover(e.target.value as "none" | "shipper" | "carrier")}
@@ -494,6 +514,16 @@ export function BookingDetailModal({
                     <span className="mt-1 flex items-center gap-1 text-[11px] text-emerald-700 truncate">
                       <FileText className="w-3 h-3 shrink-0" />
                       From invoice {invoiceSource.number || invoiceSource.fileName || ""}
+                    </span>
+                  ) : usingEstimate && valueEstimate ? (
+                    <span
+                      className="mt-1 flex items-start gap-1 text-[11px] leading-tight text-amber-700"
+                      title="Taken from the RO / PO until the tax invoice is uploaded. Good for comparing courier rates; carrier bookings still need the tax invoice."
+                    >
+                      <FileText className="mt-px w-3 h-3 shrink-0" />
+                      <span>
+                        {describeOrderValueEstimate(valueEstimate)}. No tax invoice yet: for comparing rates only.
+                      </span>
                     </span>
                   ) : invoiceProblem ? (
                     <span className="mt-1 block text-[11px] text-rose-600 leading-tight">{invoiceProblem}</span>
@@ -707,20 +737,20 @@ export function BookingDetailModal({
         isOpen={delhiveryModalOpen}
         status={delhiveryStatus}
         defaultWeightKg={Number(Number(weightKg).toFixed(2)) || 0}
-        defaultInvoiceValue={Number(Number(invoiceValue).toFixed(2)) || 0}
+        defaultInvoiceValue={bookingInvoiceValue}
         defaultState={state}
         rovCarrierRisk={delhiveryRisk === "carrier"}
         onClose={() => setDelhiveryModalOpen(false)}
         onOrderUpdated={onOrderUpdated}
       />
 
-      {/* ── Shiprocket Cargo API Booking Window ── */}
+      {/* ── Delhivery Enterprise API Booking Window ── */}
       <ShiprocketBookingModal
         order={order}
         isOpen={shiprocketModalOpen}
         status={shiprocketStatus}
         defaultWeightKg={Number(Number(weightKg).toFixed(2)) || 0}
-        defaultInvoiceValue={Number(Number(invoiceValue).toFixed(2)) || 0}
+        defaultInvoiceValue={bookingInvoiceValue}
         defaultStateLabel={state}
         onClose={() => setShiprocketModalOpen(false)}
         onOrderUpdated={onOrderUpdated}
@@ -730,7 +760,7 @@ export function BookingDetailModal({
       <OmWhatsAppBookingModal
         order={order}
         isOpen={whatsAppModalOpen}
-        defaultInvoiceValue={Number(Number(invoiceValue).toFixed(2)) || 0}
+        defaultInvoiceValue={bookingInvoiceValue}
         onClose={() => setWhatsAppModalOpen(false)}
         onOrderUpdated={() => {
           onOrderUpdated();

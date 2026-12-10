@@ -3,6 +3,8 @@ import {
   isOnAppointmentDesk,
   isClosedOrder,
   isPodPendingOrder,
+  isRtoOrder,
+  isUndeliveredOrder,
   POD_PENDING_STATUS,
   type OrderStageFields,
 } from "@/lib/order-filters";
@@ -37,6 +39,9 @@ function deliverRefusal(order: OrderStageFields & { isDeleted?: boolean | null }
       error: `This order is already "${order.status || order.courierStatus}".`,
       code: "ORDER_CLOSED",
     });
+  }
+  if (isRtoOrder(order)) {
+    return new DeliverRefusal(409, { error: "This order is RTO (returned to origin); it cannot be marked Delivered.", code: "RTO" });
   }
   if (!isOnAppointmentDesk(order)) {
     return new DeliverRefusal(409, {
@@ -112,7 +117,7 @@ async function postHandler(req: NextRequest, { params }: { params: Promise<{ id:
 
     const updated = await db.$transaction(async (tx) => {
       // Lock the row and re-read it: two concurrent Mark Delivered calls cannot both pass, and
-      // customData written meanwhile by the main app / Delhivery / Shiprocket is kept.
+      // customData written meanwhile by the main app / Delhivery / Delhivery Enterprise is kept.
       await tx.$queryRaw`SELECT id FROM "ConsignmentOrder" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.consignmentOrder.findUnique({ where: { id } });
       if (!existing) throw new DeliverRefusal(404, { error: "Order not found" });
@@ -129,6 +134,8 @@ async function postHandler(req: NextRequest, { params }: { params: Promise<{ id:
           data: {
             status: POD_PENDING_STATUS,
             deliveryDate,
+            // Undelivered, then delivered after all: back to the milestone it had before
+            ...(isUndeliveredOrder(existing) ? { courierStatus: custom.deliveryException?.previousCourierStatus ?? null } : {}),
             customData: { ...custom, podPending: { markedAt: new Date().toISOString(), markedBy: actor, remarks: remarks || null } },
             updatedAt: new Date(),
           },

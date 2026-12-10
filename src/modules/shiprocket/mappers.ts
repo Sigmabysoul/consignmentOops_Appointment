@@ -1,5 +1,5 @@
 /**
- * Typed views of Shiprocket Cargo responses, written from the documented response schemas
+ * Typed views of Delhivery Enterprise responses, written from the documented response schemas
  * (api_docs/shiprocket_cargo_openapi.json). Defensive: unknown / missing fields map to null.
  */
 import type {
@@ -58,7 +58,7 @@ const CHARGE_LABELS: Record<string, string> = {
 };
 
 /**
- * Shiprocket ROV (owner's risk): 0.1% of invoice value, rounded to whole rupees, ₹75 minimum.
+ * Delhivery Enterprise ROV (owner's risk): 0.1% of invoice value, rounded to whole rupees, ₹75 minimum.
  * Matches the rate API below ₹5,000 invoice value and the account's rate calculator above it.
  */
 export const SHIPROCKET_ROV = { percent: 0.1, min: 75 } as const;
@@ -69,7 +69,7 @@ export function shiprocketRov(invoiceValue: number): number {
 
 /**
  * Above ₹5,000 invoice value the rate API forces Secure Shipment: it adds a % of invoice value
- * (0.63% on this account) into `freight` and zeroes `rov`. Shiprocket's rate calculator quotes
+ * (0.63% on this account) into `freight` and zeroes `rov`. Delhivery Enterprise's rate calculator quotes
  * the same lane as base freight (rate × chargeable weight) + ROV, so we do the same: take the
  * Secure Shipment part out of Freight, charge ROV instead, and rework GST and the grand total.
  * Returns the adjusted raw working, or null when nothing needs changing.

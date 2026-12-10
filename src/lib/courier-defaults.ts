@@ -4,7 +4,7 @@
  * 2. Amazon VC & FBA: Courier option is strictly ONLY "Amazon ATS".
  * 3. Flipkart FBF & FKSB: Courier option is strictly ONLY "Ekart".
  * 4. The rest (Swiggy, Blinkit, Flipkart Minutes, etc.): Courier options are strictly ONLY "Delhivery One",
- *    "OM Logistics" and "Shiprocket Cargo".
+ *    "OM Logistics", "Delhivery Enterprise" and "Pickrr".
  * 5. Strict 2-decimal formatting (.00) for weights and numbers.
  * 6. "Local" (own transport) is selectable on every platform and needs no carrier booking or AWB.
  */
@@ -30,7 +30,7 @@ export function isFlipkartFbfOrFksb(channel?: string | null): boolean {
  * Returns allowed courier partner names for a specific sales channel:
  * - Amazon (VC / FBA): ["Amazon ATS"]
  * - Flipkart FBF / FKSB: ["Ekart"]
- * - Rest (Swiggy, Blinkit, Flipkart Minutes, etc.): ["Delhivery One", "OM Logistics", "Shiprocket Cargo"]
+ * - Rest (Swiggy, Blinkit, Flipkart Minutes, etc.): ["Delhivery One", "OM Logistics", "Delhivery Enterprise", "Pickrr"]
  */
 export function getAllowedCouriersForChannel(channel?: string | null): string[] {
   if (isAmazonChannel(channel)) {
@@ -40,7 +40,7 @@ export function getAllowedCouriersForChannel(channel?: string | null): string[] 
     return ["Ekart"];
   }
   // Rest: Swiggy, Blinkit, Flipkart Minutes, etc.
-  return ["Delhivery One", "OM Logistics", "Shiprocket Cargo"];
+  return ["Delhivery One", "OM Logistics", "Delhivery Enterprise", "Pickrr"];
 }
 
 /** Canonical name of local transport: the warehouse's own vehicle — no carrier booking, no AWB. */
@@ -56,7 +56,7 @@ export function isLocalCourier(name?: string | null): boolean {
  * which is valid on every platform because it is the warehouse's own transport.
  *
  * Pickers and the server-side courier policy use this. Carrier eligibility — Delhivery and
- * Shiprocket booking, and rate comparison — keeps using getAllowedCouriersForChannel, so Local
+ * Delhivery Enterprise booking, and rate comparison — keeps using getAllowedCouriersForChannel, so Local
  * can never reach a carrier API or a rate card.
  */
 export function getSelectableCouriersForChannel(channel?: string | null): string[] {
@@ -104,8 +104,16 @@ const COURIER_ALIASES: Record<string, string> = {
   "amazon ats": "Amazon ATS",
   "amazon": "Amazon ATS",
   "ats": "Amazon ATS",
-  "shiprocket": "Shiprocket Cargo",
-  "shiprocket cargo": "Shiprocket Cargo",
+  // Delhivery Enterprise / Pickrr bookings are carried by Delhivery: renamed "Delhivery Enterprise"
+  "delhivery enterprise": "Delhivery Enterprise",
+  "delhivery enterprise sr": "Delhivery Enterprise",
+  "shiprocket": "Delhivery Enterprise",
+  "shiprocket cargo": "Delhivery Enterprise",
+  "shiprocket delhivery": "Delhivery Enterprise",
+  "shiprocket cargo delhivery": "Delhivery Enterprise",
+  // Pickrr is its own courier: box labels are the master AWB + "-1", "-2", … (like Ekart's)
+  "pickrr": "Pickrr",
+  "pickrr technologies": "Pickrr",
   "local": "Local",
 };
 
@@ -113,7 +121,7 @@ const COURIER_ALIASES: Record<string, string> = {
 export function normalizeCourierName(name?: string | null): string {
   const trimmed = name ? String(name).trim() : "";
   if (!trimmed) return "";
-  const key = trimmed.toLowerCase().replace(/[\s_]+/g, " ");
+  const key = trimmed.toLowerCase().replace(/[\s_-]+/g, " ");
   return COURIER_ALIASES[key] || trimmed;
 }
 

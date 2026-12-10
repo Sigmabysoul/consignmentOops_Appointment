@@ -1,5 +1,5 @@
 /**
- * HTTP wrapper for Shiprocket Cargo calls.
+ * HTTP wrapper for Delhivery Enterprise calls.
  * - Bearer access token; on 401 refresh once and retry once.
  * - 429: no retry. GET may retry once on network error / 5xx.
  * - POST/PUT never auto-retry: a duplicate order_creation / shipment association means a
@@ -43,7 +43,7 @@ export async function shiprocketRequest<T = unknown>(
     maxRequests: SHIPROCKET_RATE_LIMITS[bucket],
   });
   if (!limit.success) {
-    throw new ShiprocketError("rate_limited", `Local Shiprocket ${bucket} limit reached.`, {
+    throw new ShiprocketError("rate_limited", `Local Delhivery Enterprise ${bucket} limit reached.`, {
       retryAfterSeconds: limit.retryAfterSeconds,
     });
   }
@@ -80,7 +80,7 @@ export async function shiprocketRequest<T = unknown>(
         retried = true;
         continue;
       }
-      throw new ShiprocketError(timedOut ? "timeout" : "network", `Shiprocket ${req.path}: ${timedOut ? "timed out" : err?.message || err}`);
+      throw new ShiprocketError(timedOut ? "timeout" : "network", `Delhivery Enterprise ${req.path}: ${timedOut ? "timed out" : err?.message || err}`);
     }
 
     const text = await res.text();
@@ -101,7 +101,7 @@ export async function shiprocketRequest<T = unknown>(
     }
     if (res.status === 429) {
       log(429, false);
-      throw new ShiprocketError("rate_limited", "Shiprocket returned 429.", { status: 429, body: data });
+      throw new ShiprocketError("rate_limited", "Delhivery Enterprise returned 429.", { status: 429, body: data });
     }
     if (res.status >= 500 && canRetry && !retried) {
       log(res.status, false, "retry");
@@ -111,7 +111,7 @@ export async function shiprocketRequest<T = unknown>(
     if (!res.ok) {
       log(res.status, false);
       const detail = extractShiprocketMessage(data);
-      throw new ShiprocketError("http", `Shiprocket ${req.path} failed (HTTP ${res.status})${detail ? `: ${detail}` : ""}`, {
+      throw new ShiprocketError("http", `Delhivery Enterprise ${req.path} failed (HTTP ${res.status})${detail ? `: ${detail}` : ""}`, {
         status: res.status,
         body: data,
       });

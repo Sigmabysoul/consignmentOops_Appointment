@@ -21,13 +21,16 @@ describe("Docket paper", () => {
     assert.ok(route.includes("if (slot.single) {") && route.includes("tx.orderDocument.deleteMany({ where: { orderId: id, docType: { in: slot.docTypes } } })"));
   });
 
-  it("is optional for Delhivery One shipments only", () => {
+  it("is optional for Delhivery shipments only (Delhivery One and Delhivery Enterprise)", () => {
     assert.equal(isSlotOptionalFor(docket, { courierPartner: "Delhivery One" }), true);
     assert.equal(isSlotOptionalFor(docket, { courierPartner: "delhivery" }), true);
     assert.equal(isSlotOptionalFor(docket, { courierPartner: "Delhivery B2B" }), true);
     assert.equal(isSlotOptionalFor(docket, { courierPartner: null, customData: { delhivery: { lrn: "220011223" } } }), true);
     assert.equal(isSlotOptionalFor(docket, { courierPartner: "OM Logistics" }), false);
-    assert.equal(isSlotOptionalFor(docket, { courierPartner: "Shiprocket Cargo", customData: {} }), false);
+    // Delhivery Enterprise (formerly Shiprocket Cargo) prints Delhivery's waybill copy too
+    assert.equal(isSlotOptionalFor(docket, { courierPartner: "Delhivery Enterprise", customData: {} }), true);
+    assert.equal(isSlotOptionalFor(docket, { courierPartner: "Shiprocket Cargo", customData: {} }), true);
+    assert.equal(isSlotOptionalFor(docket, { courierPartner: "Pickrr" }), false);
     assert.equal(isSlotOptionalFor(docket, null), false);
     assert.equal(isDelhiveryOneShipment({ courierPartner: "Ekart" }), false);
     // Other slots keep their own setting

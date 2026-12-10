@@ -15,7 +15,7 @@ import {
 
 describe("Courier Partner Rules & Channel Defaults Suite (plan.md)", () => {
   test("Strictly approves only 5 courier partners across ecosystem", () => {
-    const allowedNames = ["OM Logistics", "Delhivery One", "Ekart", "Amazon ATS", "Shiprocket Cargo"];
+    const allowedNames = ["OM Logistics", "Delhivery One", "Ekart", "Amazon ATS", "Delhivery Enterprise"];
     
     // In DEFAULT_CARRIER_PRESETS (used for comparisons)
     for (const preset of DEFAULT_CARRIER_PRESETS) {
@@ -66,10 +66,10 @@ describe("Courier Partner Rules & Channel Defaults Suite (plan.md)", () => {
     assert.strictEqual(getEffectiveCourierPartner("FLIPKART_FBF", "Ekart"), "Ekart");
   });
 
-  test("Rule 6: Swiggy, Blinkit, and Flipkart Minutes allowed couriers are strictly Delhivery One, OM Logistics and Shiprocket Cargo", () => {
-    assert.deepStrictEqual(getAllowedCouriersForChannel("SWIGGY"), ["Delhivery One", "OM Logistics", "Shiprocket Cargo"]);
-    assert.deepStrictEqual(getAllowedCouriersForChannel("BLINKIT_STO"), ["Delhivery One", "OM Logistics", "Shiprocket Cargo"]);
-    assert.deepStrictEqual(getAllowedCouriersForChannel("FLIPKART_MINUTES"), ["Delhivery One", "OM Logistics", "Shiprocket Cargo"]);
+  test("Rule 6: Swiggy, Blinkit, and Flipkart Minutes allowed couriers are strictly Delhivery One, OM Logistics, Delhivery Enterprise and Pickrr", () => {
+    assert.deepStrictEqual(getAllowedCouriersForChannel("SWIGGY"), ["Delhivery One", "OM Logistics", "Delhivery Enterprise", "Pickrr"]);
+    assert.deepStrictEqual(getAllowedCouriersForChannel("BLINKIT_STO"), ["Delhivery One", "OM Logistics", "Delhivery Enterprise", "Pickrr"]);
+    assert.deepStrictEqual(getAllowedCouriersForChannel("FLIPKART_MINUTES"), ["Delhivery One", "OM Logistics", "Delhivery Enterprise", "Pickrr"]);
 
     assert.strictEqual(getDefaultCourierForChannel("SWIGGY"), null);
     assert.strictEqual(getEffectiveCourierPartner("SWIGGY", null), null);

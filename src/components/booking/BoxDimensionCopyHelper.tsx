@@ -173,160 +173,8 @@ export function BoxDimensionCopyHelper({
   const isNext = (groupId: string, field: CopyField) =>
     activeStep?.groupId === groupId && activeStep?.field === field;
 
-  // COMPACT TABLE CELL MODE (Used in Booking Table view)
-  if (compact) {
-    const sizeCount = groups.length;
-    const single = sizeCount === 1 ? groups[0] : null;
-    const totals: { key: string; label: string; display: string; value: string | number | null; title: string }[] = [
-      { key: "total-boxes", label: "Boxes", display: String(summary.totalBoxes), value: summary.totalBoxes, title: "Click to copy the total box count" },
-      {
-        key: "total-weight",
-        label: "Wt",
-        display: summary.totalWeightKg !== null ? `${formatDecimalNumber(summary.totalWeightKg)} kg` : "pending",
-        value: summary.totalWeightKg !== null ? formatDecimalNumber(summary.totalWeightKg) : null,
-        title: "Click to copy the total weight (kg)",
-      },
-      {
-        key: "total-cbm",
-        label: "CBM",
-        display: summary.totalCbm !== null ? summary.totalCbm.toFixed(3) : "pending",
-        value: summary.totalCbm !== null ? summary.totalCbm.toFixed(3) : null,
-        title: "Click to copy the total volume (CBM)",
-      },
-    ];
-
-    return (
-      <div className="min-w-[190px] max-w-[230px] space-y-1.5">
-        {/* Summary: always visible */}
-        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-1.5">
-          <button
-            type="button"
-            onClick={() => setExpanded(true)}
-            aria-haspopup="dialog"
-            title="Show the box dimensions with 1-click copy"
-            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left transition hover:bg-white"
-          >
-            <span className="flex items-center gap-1 text-xs font-semibold text-slate-800">
-              <ChevronRight className="h-3.5 w-3.5 text-violet-600" />
-              <span className="tabular-nums">
-                {summary.totalBoxes} box{summary.totalBoxes === 1 ? "" : "es"}
-              </span>
-            </span>
-            <span className="text-[10.5px] font-medium text-slate-500">
-              {single
-                ? `${single.lengthCm ?? "?"}×${single.widthCm ?? "?"}×${single.heightCm ?? "?"}`
-                : `${sizeCount} sizes`}
-            </span>
-          </button>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {totals.map((t) => {
-              const copied = copiedKey === t.key;
-              return (
-                <button
-                  key={t.key}
-                  type="button"
-                  disabled={t.value === null}
-                  onClick={() => copyToClipboard(t.value, t.key)}
-                  title={t.value === null ? `${t.label} not recorded yet` : t.title}
-                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] transition disabled:cursor-default disabled:opacity-60 ${
-                    t.value === null ? "border-slate-200 bg-white text-slate-500" : `cursor-pointer ${chipState(copied, false)}`
-                  }`}
-                >
-                  <span className={copied ? "text-emerald-100" : "text-slate-400"}>{t.label}</span>
-                  <span className="font-mono font-semibold tabular-nums">{t.display}</span>
-                  {copied && <Check className="h-3 w-3" />}
-                </button>
-              );
-            })}
-          </div>
-          {!summary.allDimensionsKnown && (
-            <div className="mt-1 flex items-center gap-1 px-1 text-[10.5px] font-medium text-amber-700">
-              <AlertTriangle className="h-3 w-3" /> Some sizes missing
-            </div>
-          )}
-        </div>
-
-        {/* Dimensions popup: sizes only, every value 1-click copy */}
-        {expanded &&
-          typeof document !== "undefined" &&
-          createPortal(
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-3">
-              <div className="ui-overlay" onClick={() => setExpanded(false)} />
-              <div className="ui-dialog z-10 max-w-md animate-scale-in" role="dialog" aria-label="Box dimensions">
-                <div className="ui-dialog-header py-3">
-                  <div className="min-w-0">
-                    <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                      <Layers className="h-4 w-4 text-violet-600" /> Box dimensions
-                      <span className="text-xs font-normal text-slate-500">(cm)</span>
-                    </h4>
-                    {orderNumber && <p className="ui-muted mt-0.5 font-mono">{orderNumber}</p>}
-                  </div>
-                  <div className="flex items-center gap-1">
-                    <CopyTextButton
-                      primary
-                      copied={copiedKey === "all-dims"}
-                      onClick={() => copyToClipboard(groups.map(dimLine).join("\n"), "all-dims")}
-                      title="Copy every size, one per line (qty × L x B x H)"
-                      label="Copy all"
-                      copiedLabel="Copied"
-                    />
-                    <button type="button" onClick={() => setExpanded(false)} className="ui-btn-ghost ui-btn-sm" title="Close (Esc)">
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-                <div className="divide-y divide-slate-100 overflow-y-auto">
-                  {groups.map((g, idx) => {
-                    const dimKey = `${g.id}-dim`;
-                    const chips: { field: CopyField; label: string; value: number | null }[] = [
-                      { field: "boxCount", label: "Qty", value: g.boxCount },
-                      { field: "lengthCm", label: "L", value: g.lengthCm },
-                      { field: "widthCm", label: "B", value: g.widthCm },
-                      { field: "heightCm", label: "H", value: g.heightCm },
-                    ];
-                    return (
-                      <div key={g.id || idx} className="flex items-center justify-between gap-3 px-5 py-2.5">
-                        <div className="flex flex-wrap items-center gap-1">
-                          {chips.map((c) => {
-                            const key = `${g.id}-${c.field}`;
-                            const copied = copiedKey === key;
-                            return (
-                              <button
-                                key={c.field}
-                                type="button"
-                                disabled={c.value === null}
-                                onClick={() => handleFieldClick(g, c.field, c.value, true)}
-                                title={c.value === null ? `${c.label} not recorded` : `Copy ${c.label}`}
-                                className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs transition disabled:cursor-default disabled:opacity-60 ${chipState(copied, isNext(g.id, c.field))}`}
-                              >
-                                <span className={copied ? "text-emerald-100" : "text-slate-400"}>{c.label}</span>
-                                <span className="font-mono font-semibold tabular-nums">{c.value ?? "?"}</span>
-                                {copied && <Check className="h-3 w-3" />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <CopyTextButton
-                          copied={copiedKey === dimKey}
-                          onClick={() => handleCopyDimString(g)}
-                          title="Copy L x B x H, e.g. 40x30x25"
-                          label="L×B×H"
-                          copiedLabel="Copied"
-                        />
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>,
-            document.body
-          )}
-      </div>
-    );
-  }
-
-  // EXPANDED / MODAL / DRAWER MODE (High-Productivity Copy Wizard)
-  return (
+  /** The full copy wizard (also shown in the table cell's popup, wide). */
+  const renderWizard = (wide: boolean) => (
     <div className="ui-card overflow-hidden">
       {/* Wizard header */}
       <div className="ui-card-header">
@@ -439,4 +287,119 @@ export function BoxDimensionCopyHelper({
       </div>
     </div>
   );
+
+  // COMPACT TABLE CELL MODE (Used in Booking Table view)
+  if (compact) {
+    const sizeCount = groups.length;
+    const single = sizeCount === 1 ? groups[0] : null;
+    const totals: { key: string; label: string; display: string; value: string | number | null; title: string }[] = [
+      { key: "total-boxes", label: "Boxes", display: String(summary.totalBoxes), value: summary.totalBoxes, title: "Click to copy the total box count" },
+      {
+        key: "total-weight",
+        label: "Wt",
+        display: summary.totalWeightKg !== null ? `${formatDecimalNumber(summary.totalWeightKg)} kg` : "pending",
+        value: summary.totalWeightKg !== null ? formatDecimalNumber(summary.totalWeightKg) : null,
+        title: "Click to copy the total weight (kg)",
+      },
+      {
+        key: "total-cbm",
+        label: "CBM",
+        display: summary.totalCbm !== null ? summary.totalCbm.toFixed(3) : "pending",
+        value: summary.totalCbm !== null ? summary.totalCbm.toFixed(3) : null,
+        title: "Click to copy the total volume (CBM)",
+      },
+    ];
+
+    return (
+      <div className="min-w-[190px] max-w-[230px] space-y-1.5">
+        {/* Summary: always visible */}
+        <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-1.5">
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            aria-haspopup="dialog"
+            title="Show the box dimensions with 1-click copy"
+            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left transition hover:bg-white"
+          >
+            <span className="flex items-center gap-1 text-xs font-semibold text-slate-800">
+              <ChevronRight className="h-3.5 w-3.5 text-violet-600" />
+              <span className="tabular-nums">
+                {summary.totalBoxes} box{summary.totalBoxes === 1 ? "" : "es"}
+              </span>
+            </span>
+            <span className="text-[10.5px] font-medium text-slate-500">
+              {single
+                ? `${single.lengthCm ?? "?"}×${single.widthCm ?? "?"}×${single.heightCm ?? "?"}`
+                : `${sizeCount} sizes`}
+            </span>
+          </button>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {totals.map((t) => {
+              const copied = copiedKey === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  disabled={t.value === null}
+                  onClick={() => copyToClipboard(t.value, t.key)}
+                  title={t.value === null ? `${t.label} not recorded yet` : t.title}
+                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] transition disabled:cursor-default disabled:opacity-60 ${
+                    t.value === null ? "border-slate-200 bg-white text-slate-500" : `cursor-pointer ${chipState(copied, false)}`
+                  }`}
+                >
+                  <span className={copied ? "text-emerald-100" : "text-slate-400"}>{t.label}</span>
+                  <span className="font-mono font-semibold tabular-nums">{t.display}</span>
+                  {copied && <Check className="h-3 w-3" />}
+                </button>
+              );
+            })}
+          </div>
+          {!summary.allDimensionsKnown && (
+            <div className="mt-1 flex items-center gap-1 px-1 text-[10.5px] font-medium text-amber-700">
+              <AlertTriangle className="h-3 w-3" /> Some sizes missing
+            </div>
+          )}
+        </div>
+
+        {/* Box data popup: the same full box panel as the courier rate screen (box data only) */}
+        {expanded &&
+          typeof document !== "undefined" &&
+          createPortal(
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-3">
+              <div className="ui-overlay" onClick={() => setExpanded(false)} />
+              <div className="ui-dialog z-10 flex max-h-[92vh] w-full max-w-6xl flex-col animate-scale-in" role="dialog" aria-label="Box dimensions for carrier portals">
+                <div className="ui-dialog-header py-3">
+                  <div className="min-w-0">
+                    <h4 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
+                      <Layers className="h-4 w-4 text-violet-600" /> Box dimensions for carrier portals
+                      <span className="text-xs font-normal text-slate-500">
+                        · {groups.length} size{groups.length === 1 ? "" : "s"} · {summary.totalBoxes} box{summary.totalBoxes === 1 ? "" : "es"}
+                      </span>
+                    </h4>
+                    {orderNumber && <p className="ui-muted mt-0.5 font-mono">{orderNumber}</p>}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <CopyTextButton
+                      copied={copiedKey === "all-dims"}
+                      onClick={() => copyToClipboard(groups.map(dimLine).join("\n"), "all-dims")}
+                      title="Copy every size, one per line (qty × L x B x H)"
+                      label="Copy all"
+                      copiedLabel="Copied"
+                    />
+                    <button type="button" onClick={() => setExpanded(false)} className="ui-btn-ghost ui-btn-sm" title="Close (Esc)">
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-y-auto p-3">{renderWizard(true)}</div>
+              </div>
+            </div>,
+            document.body
+          )}
+      </div>
+    );
+  }
+
+  // EXPANDED / MODAL / DRAWER MODE (High-Productivity Copy Wizard)
+  return renderWizard(wide);
 }

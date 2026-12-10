@@ -14,14 +14,14 @@ export const URL_VIEWS: readonly ActiveView[] = ["dashboard", "upcoming", "booki
 /** The screen "/" opens on (the panel's home page). */
 export const DEFAULT_VIEW: ActiveView = "dashboard";
 export const URL_DATES: readonly QuickDatePreset[] = ["all", "yesterday", "today", "tomorrow", "this_week", "overdue", "unplanned", "ro_expired"];
-export const URL_APPT_VIEWS: readonly AppointmentSubview[] = ["no_slip", "booked", "pod_pending"];
+export const URL_APPT_VIEWS: readonly AppointmentSubview[] = ["no_slip", "booked", "pod_pending", "undelivered", "rto"];
 
 export interface UrlViewState {
   view?: ActiveView;
   /** Platform code or "ALL"; access is checked by the server for every list. */
   channel?: string;
   date?: QuickDatePreset;
-  /** Appointment desk list: "no_slip" (default), "booked" or "pod_pending". */
+  /** Appointment desk list: "no_slip" (default), "booked", "pod_pending", "undelivered" or "rto". */
   appt?: AppointmentSubview;
   /** Order whose details drawer is open. */
   order?: string;

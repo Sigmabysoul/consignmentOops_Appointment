@@ -32,15 +32,15 @@ export class ShiprocketError extends Error {
   get userMessage(): string {
     switch (this.kind) {
       case "rate_limited":
-        return "Shiprocket Cargo is busy, try again shortly.";
+        return "Delhivery Enterprise is busy, try again shortly.";
       case "auth":
-        return "Shiprocket Cargo rejected our refresh token. Ask an admin to update SHIPROCKET_REFRESH_TOKEN (it is valid for 1 year).";
+        return "Delhivery Enterprise rejected our refresh token. Ask an admin to update SHIPROCKET_REFRESH_TOKEN (it is valid for 1 year).";
       case "config":
-        return "Shiprocket Cargo is not configured on the server.";
+        return "Delhivery Enterprise is not configured on the server.";
       case "timeout":
-        return "Shiprocket Cargo did not respond in time.";
+        return "Delhivery Enterprise did not respond in time.";
       case "booking_disabled":
-        return "Shiprocket Cargo booking through the API is switched off on this server.";
+        return "Delhivery Enterprise booking through the API is switched off on this server.";
       default:
         return this.message;
     }
@@ -65,7 +65,7 @@ export function shiprocketErrorHttpStatus(err: ShiprocketError): number {
 }
 
 /**
- * Pulls a readable message out of a Shiprocket error body. 400s are documented as
+ * Pulls a readable message out of a Delhivery Enterprise error body. 400s are documented as
  * "an error message, or validation errors keyed by field name".
  */
 export function extractShiprocketMessage(body: unknown): string | null {

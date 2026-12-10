@@ -9,7 +9,7 @@ import { formatDateDisplay, formatDateTimeDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
 import { postJson, readShiprocketRecord, shiprocketApi, useShiprocketStatus } from "./shiprocket-client";
 
-/** Order drawer section: renders only when the order has (or had) a Shiprocket Cargo booking. */
+/** Order drawer section: renders only when the order has (or had) a Delhivery Enterprise booking. */
 export function ShiprocketDrawerSection({ order, onOrderUpdated }: { order: AppointmentOrder; onOrderUpdated: () => void }) {
   const status = useShiprocketStatus();
   const { showToast } = useToast();
@@ -42,7 +42,7 @@ export function ShiprocketDrawerSection({ order, onOrderUpdated }: { order: Appo
       <div className="ui-card-header">
         <h3 className="ui-card-title">
           <Rocket className="h-4 w-4 text-slate-400" />
-          <span>Shiprocket Cargo shipment</span>
+          <span>Delhivery Enterprise shipment</span>
         </h3>
         {booked ? (
           <div className="flex items-center gap-1.5">
@@ -65,9 +65,9 @@ export function ShiprocketDrawerSection({ order, onOrderUpdated }: { order: Appo
       <div className="ui-card-body space-y-4">
         {!booked ? (
           <p className="text-slate-600">
-            Shiprocket order {rec.order.orderId ?? "(not created)"} —{" "}
+            Delhivery Enterprise order {rec.order.orderId ?? "(not created)"} —{" "}
             {rec.shipment?.state === "unknown_outcome"
-              ? "the last booking attempt has an unknown result; check the Shiprocket Cargo panel."
+              ? "the last booking attempt has an unknown result; check the Delhivery Enterprise panel."
               : rec.shipment?.state === "failed"
               ? `booking failed${rec.shipment.message ? `: ${rec.shipment.message}` : "."}`
               : "no carrier booked yet. Continue from Compare Rates on the Booking Desk."}
@@ -161,7 +161,7 @@ export function ShiprocketDrawerSection({ order, onOrderUpdated }: { order: Appo
               <div className="flex justify-end">
                 <button type="button" disabled={Boolean(busy) || !apptDate || !status?.configured}
                   onClick={() =>
-                    call("appt", () => shiprocketApi(`/orders/${order.id}/appointment`, postJson({ start: `${apptDate}T${apptStart}`, end: `${apptDate}T${apptEnd}` })), "Appointment sent to Shiprocket")
+                    call("appt", () => shiprocketApi(`/orders/${order.id}/appointment`, postJson({ start: `${apptDate}T${apptStart}`, end: `${apptDate}T${apptEnd}` })), "Appointment sent to Delhivery Enterprise")
                   }
                   className="ui-btn-primary">
                   {rec.appointment ? "Update appointment" : "Send appointment"}

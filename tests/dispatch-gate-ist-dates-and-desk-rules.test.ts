@@ -239,7 +239,10 @@ describe("Courier names: one normaliser for both apps' spellings", () => {
     assert.equal(normalizeCourierName("Om Logistics"), "OM Logistics");
     assert.equal(normalizeCourierName("OM LOGISTICS"), "OM Logistics");
     assert.equal(normalizeCourierName("Ekart Logistics"), "Ekart");
-    assert.equal(normalizeCourierName("Shiprocket"), "Shiprocket Cargo");
+    assert.equal(normalizeCourierName("Shiprocket"), "Delhivery Enterprise");
+    assert.equal(normalizeCourierName("Shiprocket Cargo"), "Delhivery Enterprise");
+    assert.equal(normalizeCourierName("pickrr"), "Pickrr");
+    assert.equal(normalizeCourierName("Delhivery"), "Delhivery One");
     assert.equal(normalizeCourierName("amazon ats"), "Amazon ATS");
     assert.equal(normalizeCourierName("Local"), "Local");
     assert.equal(normalizeCourierName("Blue Dart"), "Blue Dart");
@@ -252,7 +255,7 @@ describe("Courier names: one normaliser for both apps' spellings", () => {
   it("list display keeps App 1 couriers (incl. Local) instead of nulling them", () => {
     assert.equal(getEffectiveCourierPartner("SWIGGY", "Om Logistics"), "OM Logistics");
     assert.equal(getEffectiveCourierPartner("BLINKIT_STO", "Delhivery"), "Delhivery One");
-    assert.equal(getEffectiveCourierPartner("FLIPKART_MINUTES", "Shiprocket Cargo"), "Shiprocket Cargo");
+    assert.equal(getEffectiveCourierPartner("FLIPKART_MINUTES", "Shiprocket Cargo"), "Delhivery Enterprise");
     assert.equal(getEffectiveCourierPartner("FLIPKART_FBF", "Ekart Logistics"), "Ekart");
     assert.equal(getEffectiveCourierPartner("SWIGGY", "Local"), "Local");
     assert.equal(getEffectiveCourierPartner("AMAZON_VC", null), "Amazon ATS");

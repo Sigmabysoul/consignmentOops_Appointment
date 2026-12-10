@@ -1,6 +1,6 @@
 /**
- * Server-side glue between Shiprocket Cargo calls and ConsignmentOrder rows.
- * Everything Shiprocket-related lives under `customData.shiprocket` (shared DB, no schema change).
+ * Server-side glue between Delhivery Enterprise calls and ConsignmentOrder rows.
+ * Everything Delhivery Enterprise-related lives under `customData.shiprocket` (shared DB, no schema change).
  */
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
@@ -51,12 +51,12 @@ export async function loadShiprocketOrder(
   // Local transport is the warehouse's own vehicle: it is never booked with a carrier.
   if (isLocalCourier(order.courierPartner)) {
     return NextResponse.json(
-      { error: "This order is set to Local transport (own vehicle), so it needs no Shiprocket booking." },
+      { error: "This order is set to Local transport (own vehicle), so it needs no Delhivery Enterprise booking." },
       { status: 422 }
     );
   }
   if (!getAllowedCouriersForChannel(order.channel).includes(SHIPROCKET_COURIER_NAME)) {
-    return NextResponse.json({ error: `Shiprocket Cargo is not an allowed courier for ${order.channel} orders.` }, { status: 422 });
+    return NextResponse.json({ error: `Delhivery Enterprise is not an allowed courier for ${order.channel} orders.` }, { status: 422 });
   }
   return { user, order };
 }
@@ -111,18 +111,18 @@ export function shiprocketErrorResponse(err: unknown, action: string): NextRespo
   if (err instanceof ShiprocketError) {
     const fromBody = err.kind === "http" ? extractShiprocketMessage(err.body) : null;
     return NextResponse.json(
-      { error: fromBody ? `Shiprocket: ${fromBody}` : err.userMessage, kind: err.kind, retryAfterSeconds: err.retryAfterSeconds ?? null },
+      { error: fromBody ? `Delhivery Enterprise: ${fromBody}` : err.userMessage, kind: err.kind, retryAfterSeconds: err.retryAfterSeconds ?? null },
       { status: shiprocketErrorHttpStatus(err) }
     );
   }
   console.error(`[shiprocket] ${action} failed:`, err);
-  return NextResponse.json({ error: `Shiprocket ${action} failed unexpectedly.` }, { status: 500 });
+  return NextResponse.json({ error: `Delhivery Enterprise ${action} failed unexpectedly.` }, { status: 500 });
 }
 
 export function notConfiguredResponse(): NextResponse | null {
   if (isShiprocketConfigured()) return null;
   return NextResponse.json(
-    { error: "Shiprocket Cargo is not configured yet: SHIPROCKET_REFRESH_TOKEN and SHIPROCKET_CLIENT_ID are missing on the server.", kind: "config" },
+    { error: "Delhivery Enterprise is not configured yet: SHIPROCKET_REFRESH_TOKEN and SHIPROCKET_CLIENT_ID are missing on the server.", kind: "config" },
     { status: 503 }
   );
 }
@@ -152,7 +152,7 @@ export function istDate(value: Date | string | null | undefined): string | null 
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 
-/** A claim left by a crashed request: we cannot know whether it reached Shiprocket. */
+/** A claim left by a crashed request: we cannot know whether it reached Delhivery Enterprise. */
 export function isStaleClaim(state: string | undefined, submittedAt: string | undefined): boolean {
   return state === "submitting" && Boolean(submittedAt) && Date.now() - Date.parse(submittedAt!) > 2 * 60 * 1000;
 }

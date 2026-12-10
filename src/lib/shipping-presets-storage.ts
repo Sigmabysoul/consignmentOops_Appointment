@@ -188,7 +188,7 @@ export async function resetShippingPresets(
 }
 
 /**
- * Live-quote carriers (no rate card, e.g. Shiprocket Cargo) are not admin-editable presets:
+ * Live-quote carriers (no rate card, e.g. Delhivery Enterprise) are not admin-editable presets:
  * saved preset lists never drop or override them.
  */
 function withLiveQuoteCarriers(list: CarrierRatePreset[]): CarrierRatePreset[] {

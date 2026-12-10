@@ -190,7 +190,7 @@ export async function PATCH(
     if (body.courierPartner !== undefined) await ensureLocalPlannerTables();
 
     // Everything that depends on the stored order runs on a locked, freshly read row, so a
-    // concurrent main-app / Delhivery / Shiprocket write is neither overwritten nor raced.
+    // concurrent main-app / Delhivery / Delhivery Enterprise write is neither overwritten nor raced.
     const outcome = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "ConsignmentOrder" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.consignmentOrder.findUnique({ where: { id } });

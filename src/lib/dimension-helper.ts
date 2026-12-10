@@ -1,5 +1,5 @@
 /**
- * Carton groups for carrier booking (copy wizard, Delhivery, Shiprocket, OM WhatsApp draft).
+ * Carton groups for carrier booking (copy wizard, Delhivery, Delhivery Enterprise, OM WhatsApp draft).
  *
  * ORDER / ITEM FIELD CONTRACT (written by the consignment app, App 1 — see its
  * packaging-service.ts resolveItemPackaging and DimensionConfirmationModal):

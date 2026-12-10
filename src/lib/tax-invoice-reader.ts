@@ -3,7 +3,7 @@
  * goods, e.g. "TBC/26-27/1125"), from `pdftotext -layout` text.
  *
  * Invoice value = the invoice's bottom-line "Total :" (GST included), which is what carriers
- * bill ROV on (Shiprocket's and Delhivery's invoices quote the same figure as "Invoice Value" /
+ * bill ROV on (Delhivery Enterprise's and Delhivery's invoices quote the same figure as "Invoice Value" /
  * "Product Value"). Nothing is guessed: when the total is not found the result has no value and
  * the operator is told to check the file.
  */

@@ -88,7 +88,7 @@ async function loadScope(user: SessionUser): Promise<Scope> {
     const input = orderToPlannerInput(order);
     const planned = plans.get(order.id)?.plannedPickupDate ?? null;
     // Same gate as PUT /api/orders/[id]/pickup-plan: booking needs "Book couriers" on the platform.
-    // A live Delhivery / Shiprocket booking: a Local trip would double-book the order.
+    // A live Delhivery / Delhivery Enterprise booking: a Local trip would double-book the order.
     const liveCarrier = activeApiCarrierBooking(order.customData as any);
     const blockedReason = !canBookCourier(user, order.channel)
       ? NO_BOOK_PERMISSION

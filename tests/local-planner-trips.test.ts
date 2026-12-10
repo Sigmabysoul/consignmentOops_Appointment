@@ -197,7 +197,7 @@ describe("local planner trips: pure input checks", () => {
     const d = localTripRefusal({ delhivery: { lrn: "LR1" } }, "RO-1");
     assert.ok(d && d.startsWith("RO-1 is already booked with Delhivery One (LR LR1)") && d.includes("before booking a Local trip"), String(d));
     const s = localTripRefusal({ shiprocket: { shipment: { state: "submitting" } } });
-    assert.ok(s && s.startsWith("This order is already booked with Shiprocket Cargo"), String(s));
+    assert.ok(s && s.startsWith("This order is already booked with Delhivery Enterprise"), String(s));
     assert.equal(activeApiCarrierBooking({ delhivery: { manifest: { state: "pending" } } }), "Delhivery One (booking in progress)");
   });
 

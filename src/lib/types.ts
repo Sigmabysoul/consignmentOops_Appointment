@@ -165,6 +165,8 @@ export interface DashboardStats {
   appointmentNoSlipCount?: number;
   appointmentBookedCount?: number;
   appointmentPodPendingCount?: number;
+  appointmentUndeliveredCount?: number;
+  appointmentRtoCount?: number;
   bookingCount?: number;
   /** Ready to Pickup split by planned pickup date (sidebar / dashboard / status rail). */
   bookingUnplannedCount?: number;
@@ -185,5 +187,5 @@ export interface DashboardStats {
 /** "booking" is the Ready to Pickup desk (id kept so existing links still work). */
 export type ActiveView = "dashboard" | "upcoming" | "booking" | "appointment" | "kanban" | "timeline";
 export type QuickDatePreset = "all" | "yesterday" | "today" | "tomorrow" | "this_week" | "overdue" | "unplanned" | "ro_expired";
-export type AppointmentSubview = "no_slip" | "booked" | "pod_pending";
+export type AppointmentSubview = "no_slip" | "booked" | "pod_pending" | "undelivered" | "rto";
 

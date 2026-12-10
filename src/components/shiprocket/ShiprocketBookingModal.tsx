@@ -55,7 +55,7 @@ function Field({ label, children, required }: { label: string; children: React.R
   );
 }
 
-/** Shiprocket Cargo booking: step 1 creates the order, step 2 books one of the offered carriers. */
+/** Delhivery Enterprise booking: step 1 creates the order, step 2 books one of the offered carriers. */
 export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg, defaultInvoiceValue, defaultStateLabel, onClose, onOrderUpdated }: Props) {
   const { showToast } = useToast();
   const canOverrideHere = Boolean(status?.overrideChannels?.some((c) => channelsMatch(c, order.channel)));
@@ -119,7 +119,7 @@ export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg,
   const needsEway = invoiceValue > EWAY_THRESHOLD || (record.order?.invoice.value ?? 0) > EWAY_THRESHOLD;
   const setD = (k: keyof ShiprocketAddress, v: string) => setDest((d) => ({ ...d, [k]: v }));
   const disabledReason = !status?.configured
-    ? "Shiprocket Cargo credentials are not set on the server."
+    ? "Delhivery Enterprise credentials are not set on the server."
     : !status.bookingEnabled
     ? "Booking through the API is switched off (SHIPROCKET_BOOKING_ENABLED)."
     : status.missingSenderFields.length
@@ -153,7 +153,7 @@ export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg,
           pickupDate: pickupDate || null,
           override,
         })),
-      "Shiprocket order created — choose a carrier"
+      "Delhivery Enterprise order created — choose a carrier"
     );
 
   const chosen: ShiprocketCarrierOption | undefined = record.order?.carriers.find((c) => `${c.deliveryPartnerId}:${c.modeId}` === carrierKey);
@@ -181,7 +181,7 @@ export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg,
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 shrink-0 rounded-lg bg-violet-50 border border-violet-100 flex items-center justify-center"><Rocket className="w-5 h-5 text-violet-600" /></div>
             <div className="min-w-0">
-              <h3 className="text-base font-semibold text-slate-900">Book with Shiprocket Cargo</h3>
+              <h3 className="text-base font-semibold text-slate-900">Book with Delhivery Enterprise</h3>
               <p className="ui-muted mt-0.5">
                 <span className="ui-mono font-medium text-slate-700">{order.roPoNumber}</span> · land / surface only · step {step} of 3
               </p>
@@ -249,13 +249,13 @@ export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg,
               </section>
               {invoiceValue > EWAY_THRESHOLD && (
                 <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                  Invoice is above ₹50,000: you will need the e-way bill number (Part-A, using the transporter ID Shiprocket returns) in the next step.
+                  Invoice is above ₹50,000: you will need the e-way bill number (Part-A, using the transporter ID Delhivery Enterprise returns) in the next step.
                 </p>
               )}
 
               {orderState === "unknown_outcome" && (
                 <p className="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg p-2">
-                  The last attempt timed out and may have created an order on Shiprocket. Check the Shiprocket Cargo panel first.
+                  The last attempt timed out and may have created an order on Delhivery Enterprise. Check the Delhivery Enterprise panel first.
                   {canOverrideHere ? " You can retry anyway (you hold 'Override workflow gates' here)." : " Someone with 'Override workflow gates' on this platform can retry."}
                 </p>
               )}
@@ -269,12 +269,12 @@ export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg,
           {step === 2 && record.order && (
             <>
               <div className="ui-card px-3 py-2.5 text-slate-700">
-                Shiprocket order <span className="ui-mono font-semibold text-slate-900">{record.order.orderId}</span> created
+                Delhivery Enterprise order <span className="ui-mono font-semibold text-slate-900">{record.order.orderId}</span> created
                 {" "}· {record.order.packages.reduce((s, p) => s + p.units, 0)} box(es) to {record.order.destination.city} {record.order.destination.pincode}
                 {" "}· invoice {rupees(record.order.invoice.value)}
               </div>
               {record.order.carriers.length === 0 ? (
-                <p className="text-rose-700">{record.order.message || "Shiprocket offered no surface carrier for this lane."}</p>
+                <p className="text-rose-700">{record.order.message || "Delhivery Enterprise offered no surface carrier for this lane."}</p>
               ) : (
                 <section className="space-y-1.5" role="radiogroup" aria-label="Carrier">
                   <h4 className="text-sm font-semibold text-slate-900">Choose the carrier</h4>
@@ -307,7 +307,7 @@ export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg,
               </Field>
               {shipmentState === "unknown_outcome" && (
                 <p className="text-[11px] text-rose-800 bg-rose-50 border border-rose-200 rounded-lg p-2">
-                  The last booking timed out and may have gone through. Check the Shiprocket Cargo panel first.
+                  The last booking timed out and may have gone through. Check the Delhivery Enterprise panel first.
                 </p>
               )}
               {shipmentState === "failed" && record.shipment?.message && <p className="text-[11px] text-rose-700">Last attempt failed: {record.shipment.message}</p>}
@@ -347,7 +347,7 @@ export function ShiprocketBookingModal({ order, isOpen, status, defaultWeightKg,
                 )}
                 <button type="button" disabled={busy || Boolean(disabledReason) || !packagesReady(packages) || orderState === "unknown_outcome"} onClick={() => createOrder(false)}
                   className="ui-btn-primary">
-                  {busy ? "Creating…" : "Step 1: Create Shiprocket order"}
+                  {busy ? "Creating…" : "Step 1: Create Delhivery Enterprise order"}
                 </button>
               </>
             )}

@@ -97,10 +97,14 @@ export function slotConfig(slot: unknown): DocumentSlotConfig | null {
   return DOCUMENT_SLOTS.find((s) => s.slot === slot) || null;
 }
 
-/** Delhivery One shipment: the courier is Delhivery One, or it was booked through the Delhivery API. */
+/**
+ * Delhivery shipment: the courier is Delhivery One or Delhivery Enterprise (Delhivery booked through
+ * Shiprocket Cargo, which follows the same rules), or it was booked through the Delhivery API.
+ */
 export function isDelhiveryOneShipment(order: { courierPartner?: string | null; customData?: unknown } | null | undefined): boolean {
   if (!order) return false;
-  if (normalizeCourierName(order.courierPartner) === "Delhivery One") return true;
+  const courier = normalizeCourierName(order.courierPartner);
+  if (courier === "Delhivery One" || courier === "Delhivery Enterprise") return true;
   const delhivery = ((order.customData as Record<string, any>) || {}).delhivery;
   return Boolean(delhivery && typeof delhivery === "object" && delhivery.lrn);
 }
@@ -111,7 +115,7 @@ export function isSlotOptionalFor(
   order: { courierPartner?: string | null; customData?: unknown } | null | undefined
 ): boolean {
   if (slot.optional) return true;
-  // Delhivery One prints its own LR copy, which serves as the docket
+  // Delhivery (One and Enterprise) prints its own LR / waybill copy, which serves as the docket
   if (slot.slot === "DOCKET") return isDelhiveryOneShipment(order);
   return false;
 }

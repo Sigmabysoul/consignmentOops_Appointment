@@ -1,5 +1,5 @@
 /**
- * Shiprocket Cargo access-token manager.
+ * Delhivery Enterprise access-token manager.
  *
  * POST /api/token/refresh/ { refresh } -> { access }. The access token lives 1 day; we keep it
  * in memory (globalThis, survives dev hot reloads), refresh after ~20h or once after a 401,
@@ -29,7 +29,7 @@ const identityOf = (c: ShiprocketConfig) => `${c.baseUrl}|${c.clientId}|${c.refr
 async function refresh(config: ShiprocketConfig): Promise<string> {
   const now = Date.now();
   if (now < state.rejectedUntil) {
-    throw new ShiprocketError("auth", "Shiprocket refresh token was rejected moments ago.", {
+    throw new ShiprocketError("auth", "Delhivery Enterprise refresh token was rejected moments ago.", {
       retryAfterSeconds: Math.ceil((state.rejectedUntil - now) / 1000),
     });
   }
@@ -44,7 +44,7 @@ async function refresh(config: ShiprocketConfig): Promise<string> {
     });
   } catch (err: any) {
     const timedOut = err?.name === "TimeoutError" || err?.name === "AbortError";
-    throw new ShiprocketError(timedOut ? "timeout" : "network", `Shiprocket token refresh failed: ${err?.message || err}`);
+    throw new ShiprocketError(timedOut ? "timeout" : "network", `Delhivery Enterprise token refresh failed: ${err?.message || err}`);
   }
   const text = await res.text();
   let body: any = null;
@@ -53,14 +53,14 @@ async function refresh(config: ShiprocketConfig): Promise<string> {
   } catch {
     body = text;
   }
-  if (res.status === 429) throw new ShiprocketError("rate_limited", "Shiprocket token refresh rate limited.", { status: 429 });
+  if (res.status === 429) throw new ShiprocketError("rate_limited", "Delhivery Enterprise token refresh rate limited.", { status: 429 });
   if (res.status === 401 || res.status === 400) {
     state.rejectedUntil = Date.now() + REJECT_COOLDOWN_MS;
-    throw new ShiprocketError("auth", `Shiprocket refresh token rejected (HTTP ${res.status}).`, { status: res.status });
+    throw new ShiprocketError("auth", `Delhivery Enterprise refresh token rejected (HTTP ${res.status}).`, { status: res.status });
   }
-  if (!res.ok) throw new ShiprocketError("http", `Shiprocket token refresh failed (HTTP ${res.status}).`, { status: res.status });
+  if (!res.ok) throw new ShiprocketError("http", `Delhivery Enterprise token refresh failed (HTTP ${res.status}).`, { status: res.status });
   const access = typeof body?.access === "string" ? body.access.trim() : "";
-  if (!access) throw new ShiprocketError("unexpected_response", "Shiprocket token refresh returned no access token.");
+  if (!access) throw new ShiprocketError("unexpected_response", "Delhivery Enterprise token refresh returned no access token.");
   state.token = access;
   state.issuedAt = Date.now();
   state.identity = identityOf(config);

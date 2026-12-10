@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { DOCUMENT_SLOTS } from "@/lib/order-documents";
 import { invoicePoMismatch, readTaxInvoiceText, looksLikeTaxInvoice } from "@/lib/tax-invoice-reader";
 import { pdfToLayoutText } from "@/lib/server/pdf-text";
+import { orderValueEstimateOf, readDocumentTotal, totalFromParsedItems, type OrderValueEstimate } from "@/lib/order-value-reader";
 
 /**
  * Tax invoices can be uploaded in either app. This app reads the invoice total into
@@ -122,4 +123,71 @@ export async function syncInvoiceFromDocuments(orderId: string): Promise<Invoice
     }),
   ]);
   return { value: read.invoiceValue, number: read.invoiceNumber, fileName: newest.fileName, problem: null };
+}
+
+/**
+ * Before a tax invoice exists: the order value from the RO / PO (or a delivery challan), so the
+ * logistics team can compare courier rates without waiting for the invoice. Kept apart from the
+ * invoice in customData.orderValueEstimate and always shown as "from RO / PO", never as the
+ * invoice value; carrier bookings still need the tax invoice.
+ *
+ * Reads the newest such document once (customData.orderValueReadAttempt remembers a failure):
+ * the total printed on it, else Σ qty × landing rate of the lines the main app parsed from it.
+ */
+const VALUE_SOURCES: { docType: string; label: string }[] = [
+  { docType: "RO_PO", label: "RO / PO" },
+  { docType: "DELIVERY_CHALLAN", label: "Delivery challan" },
+];
+
+export async function syncOrderValueEstimate(orderId: string): Promise<OrderValueEstimate | null> {
+  const order = await db.consignmentOrder.findUnique({
+    where: { id: orderId },
+    select: { id: true, roPoNumber: true, channel: true, customData: true },
+  });
+  if (!order) return null;
+  const custom = ((order.customData as Record<string, any> | null) || {}) as Record<string, any>;
+  if (fromCustom(custom.invoice)) return null; // the tax invoice is the value
+  const current = orderValueEstimateOf(order);
+
+  for (const source of VALUE_SOURCES) {
+    const doc = await db.orderDocument.findFirst({
+      where: {
+        docType: source.docType,
+        OR: [{ orderId }, { orderId: null, roPoNumber: order.roPoNumber, channel: order.channel }],
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, fileName: true, mimeType: true, extractedData: true, blob: { select: { data: true } } },
+    });
+    if (!doc) continue;
+    if (current?.documentId === doc.id) return current;
+    if (custom.orderValueReadAttempt?.documentId === doc.id) continue;
+
+    const isPdf = doc.fileName.toLowerCase().endsWith(".pdf") || doc.mimeType === "application/pdf";
+    const text = isPdf && doc.blob?.data ? await pdfToLayoutText(Buffer.from(doc.blob.data)) : null;
+    const printed = text ? readDocumentTotal(text) : null;
+    const fromLines = printed ? null : totalFromParsedItems((doc.extractedData as any)?.items);
+    const value = printed?.value ?? fromLines;
+
+    const fresh = await db.consignmentOrder.findUnique({ where: { id: orderId }, select: { customData: true } });
+    const freshCustom = ((fresh?.customData as Record<string, any> | null) || {}) as Record<string, any>;
+    if (!value) {
+      await db.consignmentOrder.update({
+        where: { id: orderId },
+        data: { customData: { ...freshCustom, orderValueReadAttempt: { documentId: doc.id, at: new Date().toISOString() } } },
+      });
+      continue;
+    }
+    const estimate: OrderValueEstimate = {
+      value,
+      sourceLabel: source.label,
+      basis: printed ? printed.label : "line items",
+      documentId: doc.id,
+      fileName: doc.fileName,
+      readAt: new Date().toISOString(),
+    };
+    const { orderValueReadAttempt: _drop, ...rest } = freshCustom;
+    await db.consignmentOrder.update({ where: { id: orderId }, data: { customData: { ...rest, orderValueEstimate: { ...estimate } as Record<string, any> } } });
+    return estimate;
+  }
+  return current;
 }

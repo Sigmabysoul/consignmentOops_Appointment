@@ -6,6 +6,7 @@ import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDateDisplay } from "@/lib/date-utils";
+import { lrnBesideMasterAwb, masterAwbOf } from "@/lib/lr-number";
 import {
   Calendar,
   Clock,
@@ -193,7 +194,10 @@ export function TimelineView({
                     </div>
                     <div className="min-w-0">
                       <dt className="ui-muted">Master AWB</dt>
-                      <dd className="ui-mono truncate text-slate-700">{order.trackingId || "No AWB"}</dd>
+                      <dd className="ui-mono truncate text-slate-700">{masterAwbOf(order) || "No AWB"}</dd>
+                      {lrnBesideMasterAwb(order) && (
+                        <dd className="ui-mono truncate text-[11px] text-slate-500">LRN {lrnBesideMasterAwb(order)}</dd>
+                      )}
                     </div>
                     <div className="min-w-0">
                       <dt className="ui-muted">Pickup date</dt>

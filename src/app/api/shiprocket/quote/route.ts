@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 /**
  * POST /api/shiprocket/quote
  * Body: { orderId?, to: { pincode, city, state }, packages: ShiprocketPackage[], invoiceValue, appointmentDelivery? }
- * appointmentDelivery defaults to true (the booking desk's default) and adds Shiprocket's appointment charge.
+ * appointmentDelivery defaults to true (the booking desk's default) and adds Delhivery Enterprise's appointment charge.
  * Live rates from every serviceable surface carrier, cheapest first. Snapshotted on the order when orderId is given.
  */
 export async function POST(req: NextRequest) {

@@ -8,18 +8,18 @@ function cleanPercent(amount: number, base: number): string | null {
   if (!(base > 0) || !(amount > 0)) return null;
   const pct = (amount / base) * 100;
   const rounded = Math.round(pct * 100) / 100;
-  // Shiprocket rounds each charge to paise, so allow one paisa of slack.
+  // Delhivery Enterprise rounds each charge to paise, so allow one paisa of slack.
   if (Math.abs((rounded / 100) * base - amount) > 0.011) return null;
   return `${Number(rounded.toFixed(2))}%`;
 }
 
 /**
- * How a Shiprocket charge was worked out, read back from the API's own numbers.
+ * How a Delhivery Enterprise charge was worked out, read back from the API's own numbers.
  * The rate API returns amounts only, so this explains a line only when the arithmetic
  * checks out exactly (e.g. FSC = 15% of freight); otherwise it returns undefined.
- * Patterns match Shiprocket's invoice working: FSC and FPL are % of freight, appointment
+ * Patterns match Delhivery Enterprise's invoice working: FSC and FPL are % of freight, appointment
  * is ₹1/kg with a minimum, ROV is a % of invoice value with a minimum.
- * FSC and FPL are read against base freight (rate × chargeable weight), which is how Shiprocket
+ * FSC and FPL are read against base freight (rate × chargeable weight), which is how Delhivery Enterprise
  * works them out. Secure Shipment is taken out of Freight in mapCharges, so Freight is base freight.
  */
 export function shiprocketLineBasis(label: string, amount: number, quote: ShiprocketQuote, invoiceValue = 0): string | undefined {

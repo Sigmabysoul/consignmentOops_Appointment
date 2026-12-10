@@ -480,7 +480,7 @@ export async function bookTrip(user: SessionUser, input: BookTripInput): Promise
     select: { id: true, channel: true, roPoNumber: true, customData: true },
   });
   if (gateRows.some((o) => !canBookCourier(user, o.channel))) return fail(403, FORBIDDEN_PLATFORM);
-  // A live Delhivery / Shiprocket booking: a Local trip would double-book the order.
+  // A live Delhivery / Delhivery Enterprise booking: a Local trip would double-book the order.
   for (const o of gateRows) {
     const refusal = localTripRefusal(o.customData as any, o.roPoNumber);
     if (refusal) return fail(409, refusal);
@@ -569,7 +569,7 @@ export async function bookTrip(user: SessionUser, input: BookTripInput): Promise
         if (gone || locked.length !== allOrderIds.length) {
           throw new TripConflict(409, `${gone?.roPoNumber ?? "An order"} is no longer ready for a local pickup`);
         }
-        // Re-checked under the row lock: a Delhivery / Shiprocket booking may have started since.
+        // Re-checked under the row lock: a Delhivery / Delhivery Enterprise booking may have started since.
         for (const o of locked) {
           const refusal = localTripRefusal(o.customData, o.roPoNumber);
           if (refusal) throw new TripConflict(409, refusal);

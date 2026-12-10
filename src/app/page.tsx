@@ -594,6 +594,8 @@ export default function AppointmentDashboard() {
             { key: "no_slip", label: "Not booked", count: stats?.appointmentNoSlipCount, alert: true, hint: "Picked up, no appointment date and no slip yet" },
             { key: "booked", label: "Appointment booked", count: stats?.appointmentBookedCount },
             { key: "pod_pending", label: "POD pending", count: stats?.appointmentPodPendingCount, alert: true, hint: "Delivered, POD still to upload" },
+            { key: "undelivered", label: "Undelivered", count: stats?.appointmentUndeliveredCount, alert: true, hint: "Delivery failed: mark delivered or send RTO" },
+            { key: "rto", label: "RTO", count: stats?.appointmentRtoCount, hint: "Returned to origin" },
           ],
           footer: "Entering the appointment date (or uploading a slip) moves an order to Appointment booked. The slip is optional.",
         }
@@ -811,6 +813,8 @@ export default function AppointmentDashboard() {
                   noSlipCount={stats?.appointmentNoSlipCount}
                   bookedCount={stats?.appointmentBookedCount}
                   podPendingCount={stats?.appointmentPodPendingCount}
+                  undeliveredCount={stats?.appointmentUndeliveredCount}
+                  rtoCount={stats?.appointmentRtoCount}
                 />
               )}
 

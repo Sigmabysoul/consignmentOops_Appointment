@@ -21,7 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const ctx = await loadShiprocketOrder(req, id);
   if (ctx instanceof NextResponse) return ctx;
   const rec0 = readShiprocket(ctx.order);
-  if (!rec0.waybill) return NextResponse.json({ error: "This order has no Shiprocket waybill yet." }, { status: 409 });
+  if (!rec0.waybill) return NextResponse.json({ error: "This order has no Delhivery Enterprise waybill yet." }, { status: 409 });
   const notConfigured = notConfiguredResponse();
   if (notConfigured) return notConfigured;
   try {

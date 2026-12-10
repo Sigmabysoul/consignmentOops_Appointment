@@ -3,9 +3,9 @@
  * Client-safe (no server code).
  */
 
-export const SHIPROCKET_COURIER_NAME = "Shiprocket Cargo";
+export const SHIPROCKET_COURIER_NAME = "Delhivery Enterprise";
 
-/** One package group as Shiprocket wants it: `units` boxes of the same size; weight is per box. */
+/** One package group as Delhivery Enterprise wants it: `units` boxes of the same size; weight is per box. */
 export interface ShiprocketPackage {
   units: number;
   lengthCm: number;
@@ -47,12 +47,12 @@ export interface ShiprocketQuote {
   subtotal?: number | null;
   /** Freight rate, ₹/kg (`working.rate`). */
   ratePerKg?: number | null;
-  /** Shiprocket's lane zones, e.g. "WEST-2 → NORTH-1". */
+  /** Delhivery Enterprise's lane zones, e.g. "WEST-2 → NORTH-1". */
   zone?: string | null;
   chargeableWeightKg: number | null;
   /**
    * `working.secured_shipment === "Yes"` on the API reply. The rate API then folds Secure Shipment (a % of
-   * invoice value) into Freight and drops ROV; mapCharges undoes that so the quote matches Shiprocket's
+   * invoice value) into Freight and drops ROV; mapCharges undoes that so the quote matches Delhivery Enterprise's
    * rate calculator (base freight + ROV), with GST and the total reworked.
    */
   securedShipment?: boolean;
@@ -62,7 +62,7 @@ export interface ShiprocketQuote {
   logo: string | null;
 }
 
-/** A carrier Shiprocket offers for a created order (auto-selected or from carrier_list). */
+/** A carrier Delhivery Enterprise offers for a created order (auto-selected or from carrier_list). */
 export interface ShiprocketCarrierOption {
   deliveryPartnerId: number;
   deliveryPartnerName: string;
