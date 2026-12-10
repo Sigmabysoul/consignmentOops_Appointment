@@ -35,7 +35,7 @@ export function StatusRail({
   return (
     <div className="relative w-full shrink-0 md:w-[60px]">
       {/* Stays in view while the list scrolls (below the 60px top bar) */}
-      <div className="md:sticky md:top-[60px] md:h-[calc(100vh-60px)]">
+      <div className="md:sticky md:top-[60px] md:z-30 md:h-[calc(100vh-60px)]">
       <aside
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
@@ -47,8 +47,14 @@ export function StatusRail({
           open ? "md:w-[230px] md:shadow-xl" : "md:w-[60px]"
         }`}
       >
+        {/* One layout open or closed (badge left, label right): opening only reveals the labels the
+            narrow strip clips, so nothing jumps while the width animates. */}
         {title && (
-          <div className={`px-2 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-[#a3a3a3] whitespace-nowrap ${open ? "" : "md:invisible"}`}>
+          <div
+            className={`whitespace-nowrap px-2 pb-1.5 pt-1 text-[11px] font-semibold uppercase tracking-wide text-[#a3a3a3] md:transition-opacity md:duration-150 ${
+              open ? "md:opacity-100" : "md:opacity-0"
+            }`}
+          >
             {title}
           </div>
         )}
@@ -66,26 +72,31 @@ export function StatusRail({
                 aria-label={i.label}
                 title={open ? i.hint : `${i.label}${hasCount ? ` (${i.count})` : ""}${i.hint ? ` · ${i.hint}` : ""}`}
                 onClick={() => onSelect(i.key)}
-                className={`flex h-9 shrink-0 cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-lg px-3 text-left text-[13.5px] transition md:w-full ${
-                  open ? "" : "md:justify-center md:px-0"
-                } ${on ? "bg-brand-100 font-medium text-[#121212]" : "text-[#2b2b2b] hover:bg-[#f5f5f7]"}`}
+                className={`flex h-9 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg px-3 text-left text-[13.5px] transition-colors md:w-full md:px-1.5 ${
+                  on ? "bg-brand-100 font-medium text-[#121212]" : "text-[#2b2b2b] hover:bg-[#f5f5f7]"
+                }`}
               >
-                <span className={`truncate ${open ? "" : "md:hidden"}`}>{i.label}</span>
-                {/* Collapsed: the count (or the label's initials) stands for the entry */}
-                <span className={`hidden ${open ? "" : "md:inline"}`}>
+                {/* Fixed badge slot: the count (or the label's initials) is what the narrow strip shows */}
+                <span className="hidden w-8 shrink-0 justify-center md:flex">
                   {hasCount ? (
                     <span className={countClass}>{i.count}</span>
                   ) : (
                     <span className="text-[11px] font-semibold text-[#737373]">{initialsOf(i.label)}</span>
                   )}
                 </span>
-                {hasCount && <span className={`${countClass} ${open ? "" : "md:hidden"}`}>{i.count}</span>}
+                <span className="truncate">{i.label}</span>
+                {/* Phones: count after the label */}
+                {hasCount && <span className={`${countClass} md:hidden`}>{i.count}</span>}
               </button>
             );
           })}
         </div>
         {footer && (
-          <div className={`mt-2 hidden border-t border-surface-line px-2 pt-2 text-[11px] leading-snug text-[#737373] ${open ? "md:block" : ""}`}>
+          <div
+            className={`mt-2 hidden w-[214px] border-t border-surface-line px-2 pt-2 text-[11px] leading-snug text-[#737373] md:block md:transition-opacity md:duration-150 ${
+              open ? "md:opacity-100" : "md:pointer-events-none md:opacity-0"
+            }`}
+          >
             {footer}
           </div>
         )}

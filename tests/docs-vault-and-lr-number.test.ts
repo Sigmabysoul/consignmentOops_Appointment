@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { lrNumberOf } from "../src/lib/lr-number";
-import { VAULT_DOC_TYPES, isVaultDocType } from "../src/lib/docs-vault";
+import { VAULT_DOC_TYPES, docKindLabel, isVaultDocType } from "../src/lib/docs-vault";
 
 const read = (p: string) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
 
@@ -26,11 +26,17 @@ describe("LR number", () => {
   });
 });
 
-describe("Documents & RO Vault (logistics, read-only copy of the main app's vault)", () => {
-  it("serves only logistics document kinds", () => {
-    for (const t of ["INVOICE", "SHIPPING_LABEL", "APPOINTMENT_SLIP", "EWAY_BILL", "DOCKET", "POD"]) assert.ok(isVaultDocType(t), t);
-    for (const t of ["RO_PO", "PACKAGING_SLIP", "PRODUCT_LABEL", "GRN_REPORT", "", null]) assert.ok(!isVaultDocType(t as any), String(t));
-    assert.ok(!VAULT_DOC_TYPES.includes("RO_PO"));
+describe("Documents & RO Vault (one vault with the main app, read-only here)", () => {
+  it("lists every document kind, not only the logistics ones", () => {
+    for (const t of ["INVOICE", "SHIPPING_LABEL", "APPOINTMENT_SLIP", "EWAY_BILL", "DOCKET", "POD", "RO_PO", "PACKAGING_SLIP", "PRODUCT_LABEL", "GRN_REPORT"]) {
+      assert.ok(isVaultDocType(t), t);
+    }
+    for (const t of ["", null]) assert.ok(!isVaultDocType(t as any), String(t));
+    assert.ok(!VAULT_DOC_TYPES.includes("RO_PO")); // still the upload slots only
+    assert.equal(docKindLabel("RO_PO"), "RO / PO");
+    assert.equal(docKindLabel("GRN"), "GRN report");
+    assert.equal(docKindLabel("TAX_INVOICE"), "Tax invoice");
+    assert.equal(docKindLabel("SOMETHING_NEW"), "Something new");
   });
 
   it("has its own page in the sidebar (not a desk view)", () => {
@@ -43,14 +49,16 @@ describe("Documents & RO Vault (logistics, read-only copy of the main app's vaul
   it("tree and file routes check the session, logistics access and platform scope", () => {
     const tree = read("src/lib/server/docs-vault-tree.ts");
     assert.match(tree, /channelScopeWhere\(user\)/);
-    assert.match(tree, /docType: \{ in: VAULT_DOC_TYPES \}/);
+    assert.doesNotMatch(tree, /docType: \{ in: VAULT_DOC_TYPES \}/);
+    // unlinked files are scoped by their own platform and filed with their RO's order
+    assert.match(tree, /orderId: null, roPoNumber: \{ not: null \}, channel: \{ in: platformScope\.in/);
     assert.match(tree, /lrNumberOf\(o\)/);
     const list = read("src/app/api/vault/route.ts");
     assert.match(list, /isLogisticsAuthorized/);
     const file = read("src/app/api/vault/[docId]/route.ts");
     assert.match(file, /isLogisticsAuthorized/);
     assert.match(file, /isVaultDocType\(doc\.docType\)/);
-    assert.match(file, /canSeeOrder\(user, doc\.order\.channel\)/);
+    assert.match(file, /canSeeOrder\(user, platform\)/);
     // Only the main app's own paths are fetched on the user's behalf, never an arbitrary URL
     assert.match(file, /!doc\.fileUrl\.startsWith\("\/"\) \|\| doc\.fileUrl\.startsWith\("\/\/"\)/);
   });

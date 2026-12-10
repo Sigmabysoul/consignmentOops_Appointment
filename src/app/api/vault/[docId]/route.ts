@@ -31,7 +31,7 @@ function fileResponse(bytes: Uint8Array, fileName: string, download: boolean, co
 
 /**
  * GET /api/vault/:docId[?download=1] — opens (or downloads) one vault document.
- * Only logistics document kinds, only on orders of the user's platforms.
+ * Every document kind (one vault with the main app), only on the user's platforms.
  * Files stored in the shared DB are served directly. Files kept on the main app's disk are fetched
  * from the main app with the user's own session (same JWT), so they open here too.
  */
@@ -47,11 +47,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ docI
       docType: true,
       fileName: true,
       fileUrl: true,
+      channel: true,
       blob: { select: { data: true } },
       order: { select: { channel: true, isDeleted: true } },
     },
   });
-  if (!doc || !doc.order || doc.order.isDeleted || !isVaultDocType(doc.docType) || !canSeeOrder(user, doc.order.channel)) {
+  // Every document kind (shared vault); a file not linked to an order is checked on its own platform
+  const platform = doc?.order ? doc.order.channel : doc?.channel;
+  if (!doc || doc.order?.isDeleted || !platform || !isVaultDocType(doc.docType) || !canSeeOrder(user, platform)) {
     return new NextResponse("Not Found", { status: 404 });
   }
 

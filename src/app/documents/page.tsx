@@ -3,8 +3,8 @@
 /**
  * Documents & RO Vault: the logistics team's copy of the main app's vault page (same layout:
  * Platform > Year > Month > RO folder, Google Drive / Grid views, global search, in-app preview).
- * Limited and read-only: only logistics document kinds on the user's platforms, view and download
- * only, and every RO folder / document shows the order's LR number. See lib/docs-vault.ts.
+ * The same vault as the main app (every document kind, shared database), on the user's platforms.
+ * View and download only; every RO folder / document shows the order's LR number. See lib/docs-vault.ts.
  */
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
@@ -377,12 +377,12 @@ export default function DocumentsVaultPage() {
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-bold text-slate-900">Logistics Documents:</span>
+                    <span className="text-sm font-bold text-slate-900">Documents:</span>
                     <span className="font-mono text-sm font-black text-indigo-600">{formatBytes(vaultTree?.totalSize)}</span>
                     <span className="text-xs text-slate-400">({vaultTree?.totalFiles || 0} files total)</span>
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Limited access: only the documents the logistics team needs, on your platforms. View and download only.
+                    Every document from both apps (RO / PO, invoices, labels, slips, GRN, POD…) on your platforms. View and download here; upload in the order.
                     {vault?.truncated ? " Showing the most recent documents." : ""}
                   </p>
                 </div>
@@ -667,7 +667,7 @@ export default function DocumentsVaultPage() {
                     {currentView.platforms.length === 0 ? (
                       <div className="p-12 text-center text-slate-400 border border-dashed border-slate-200 rounded-xl">
                         <FolderOpen className="w-10 h-10 mx-auto text-slate-300 mb-2" />
-                        <p className="text-sm font-semibold text-slate-700">No logistics documents yet.</p>
+                        <p className="text-sm font-semibold text-slate-700">No documents yet.</p>
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
