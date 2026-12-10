@@ -22,7 +22,9 @@ describe("Ready to Pickup quick actions", () => {
 
   it("Edit is replaced by Upload document, which opens the Documents tab directly", () => {
     assert.ok(booking.includes('onClick={() => onOpenOrderDrawer(order, "documents")}'));
-    assert.ok(booking.includes("<span>Upload document</span>"));
+    // Short label (fits the screen); the tooltip names the Documents section
+    assert.ok(booking.includes("<span>Upload</span>"));
+    assert.ok(booking.includes("Open this order's Documents section to upload a file"));
     assert.ok(!booking.includes("<span>Edit</span>"));
     assert.ok(drawer.includes('initialFocus === "documents" ? "documents" : "edit"'));
   });

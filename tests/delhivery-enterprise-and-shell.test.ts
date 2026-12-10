@@ -79,6 +79,7 @@ describe("Sidebar", () => {
     const src = read("src/components/shell/Sidebar.tsx");
     assert.ok(src.includes("onMouseEnter={() => setHoverSection(item.key)}"));
     assert.ok(src.includes("onMouseLeave={() => setHoverSection((k) => (k === item.key ? null : k))}"));
-    assert.ok(src.includes("hoverSection ? hoverSection === item.key : openSection === item.key"));
+    // Hover adds a section, never closes the one above (that slid the hovered one away: flicker loop)
+    assert.ok(src.includes("openSection === item.key || hoverSection === item.key"));
   });
 });

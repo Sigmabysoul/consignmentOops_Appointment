@@ -10,7 +10,6 @@ import {
 import { BoxDimensionCopyHelper } from "@/components/booking/BoxDimensionCopyHelper";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
 import { NeedsApprovalBadge } from "@/components/ui/NeedsApprovalBadge";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { useToast } from "@/components/ui/Toast";
 import {
   Calendar,
@@ -148,15 +147,14 @@ export function BookingView({
                     <span>Planned pickup</span>
                   </div>
                 </th>
-                <th className="ui-th min-w-[200px] whitespace-nowrap">
+                <th className="ui-th whitespace-nowrap">
                   <div className="flex items-center gap-1.5">
                     <Layers className="h-3.5 w-3.5 text-slate-400" />
                     <span>Boxes · click to copy</span>
                   </div>
                 </th>
                 <th className="ui-th whitespace-nowrap">Destination</th>
-                <th className="ui-th whitespace-nowrap">Courier</th>
-                <th className="ui-th whitespace-nowrap" title="LR / Master AWB Number">LR No.</th>
+                <th className="ui-th whitespace-nowrap" title="Courier and LR / Master AWB Number">Courier · LR No.</th>
                 <th className="ui-th whitespace-nowrap text-right">Actions</th>
               </tr>
             </thead>
@@ -164,7 +162,7 @@ export function BookingView({
             <tbody>
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>
+                  <td colSpan={6}>
                     <div className="ui-empty">
                       <Truck className="h-8 w-8 stroke-[1.5] text-slate-300" />
                       <p className="font-medium text-slate-700">No fully packed orders waiting for pickup</p>
@@ -203,7 +201,7 @@ export function BookingView({
                         }}
                         title="Click for the shipment basics"
                       >
-                        <div className="flex min-w-[170px] flex-col gap-1.5">
+                        <div className="flex min-w-[130px] flex-col gap-1.5">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
@@ -292,7 +290,7 @@ export function BookingView({
 
                       {/* Column 4: warehouse destination */}
                       <td className="ui-td">
-                        <div className="flex min-w-[180px] max-w-[240px] flex-col gap-1">
+                        <div className="flex min-w-[150px] max-w-[200px] flex-col gap-1">
                           <div className="flex items-start gap-1.5 font-medium text-slate-900">
                             <Building className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                             <span className="line-clamp-2">{order.warehouseName || "Destination pending"}</span>
@@ -340,7 +338,7 @@ export function BookingView({
                           <select
                             value={selectedCourierVal}
                             onChange={(e) => handleCourierChange(order.id, e.target.value)}
-                            className="ui-select w-[160px] py-1 text-xs font-medium"
+                            className="ui-select w-[140px] py-1 text-xs font-medium"
                           >
                             <option value="">Select courier…</option>
                             {/* A courier spelling stored elsewhere that this list does not offer stays selectable as-is */}
@@ -357,13 +355,8 @@ export function BookingView({
                             })}
                           </select>
 
-                          <StatusBadge status={order.courierStatus || order.status} size="sm" />
-                        </div>
-                      </td>
-
-                      {/* LR number (Master AWB), visible without opening the order */}
-                      <td className="ui-td cursor-default" onClick={(e) => e.stopPropagation()}>
-                        {lrNumber ? (
+                          {/* LR number (Master AWB), visible without opening the order */}
+                          {lrNumber ? (
                           <div className="flex items-center gap-1">
                             <span className="ui-mono text-[12px] font-semibold text-slate-900" title="LR / Master AWB Number">
                               {lrNumber}
@@ -380,6 +373,7 @@ export function BookingView({
                         ) : (
                           <span className="text-[11px] text-slate-400">Not booked</span>
                         )}
+                        </div>
                       </td>
 
                       {/* Column 6: booking actions */}
@@ -389,10 +383,10 @@ export function BookingView({
                           <button
                             type="button"
                             onClick={() => onOpenOrderDrawer(order, "masterAwb")}
-                            className="ui-btn-primary"
+                            className="ui-btn-primary px-2.5 text-[12px]"
                             title="Opens the order with the cursor in the Master AWB Number field: type it and press Enter to save"
                           >
-                            <span>{lrNumber ? "Edit LR / Master AWB" : "Enter LR / Master AWB"}</span>
+                            <span>{lrNumber ? "Edit LR / AWB" : "Enter LR / AWB"}</span>
                             <ArrowRight className="h-3.5 w-3.5" />
                           </button>
 
@@ -400,14 +394,14 @@ export function BookingView({
                           <button
                             type="button"
                             onClick={() => setSelectedBookingDetailOrder(order)}
-                            className="ui-btn-secondary"
+                            className="ui-btn-secondary px-2.5 text-[12px]"
                             title="Compare shipping rates between OM Logistics & partner carriers"
                           >
                             <Calculator className="h-3.5 w-3.5 text-slate-500" />
                             <span>Compare rates</span>
                           </button>
 
-                          <div className="flex items-center gap-0.5">
+                          <div className="flex flex-wrap items-center justify-end gap-0.5">
                             <button
                               type="button"
                               onClick={() => onOpenOrderDrawer(order, "documents")}
@@ -415,7 +409,7 @@ export function BookingView({
                               title="Open this order's Documents section to upload a file"
                             >
                               <Upload className="h-3 w-3" />
-                              <span>Upload document</span>
+                              <span>Upload</span>
                             </button>
 
                             {/* Direct link to open in Main Consignment App */}

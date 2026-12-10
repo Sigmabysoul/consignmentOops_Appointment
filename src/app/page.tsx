@@ -723,7 +723,7 @@ export default function AppointmentDashboard() {
           onOpenPresets={() => setIsPresetsModalOpen(true)}
         />
       ) : (
-        <div className="ui-card overflow-hidden">
+        <div className="ui-card overflow-clip">
           {meta && (
             <PageHeader
               icon={meta.icon}

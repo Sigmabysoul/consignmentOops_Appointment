@@ -74,7 +74,11 @@ export function Sidebar({ items, activeKey, counts, pinned, onTogglePinned, mobi
   const [hovered, setHovered] = useState(false);
   const parentOfActive = findParent(activeKey, items)?.key ?? null;
   const [openSection, setOpenSection] = useState<string | null>(parentOfActive);
-  /** Section under the pointer: shown open while hovered, overriding openSection. */
+  /**
+   * Section under the pointer: opened IN ADDITION to openSection, never instead of it. Closing the
+   * section above the pointer would slide the hovered one away from it, which closed it again and
+   * re-opened the other one in a loop (the Tracking flicker).
+   */
   const [hoverSection, setHoverSection] = useState<string | null>(null);
   useEffect(() => {
     if (parentOfActive) setOpenSection(parentOfActive);
@@ -133,7 +137,7 @@ export function Sidebar({ items, activeKey, counts, pinned, onTogglePinned, mobi
 
   const renderSection = (item: NavItem) => {
     const Icon = item.icon ? ICONS[item.icon] : Package;
-    const open = expanded && (hoverSection ? hoverSection === item.key : openSection === item.key);
+    const open = expanded && (openSection === item.key || hoverSection === item.key);
     const holdsActive = parentOfActive === item.key;
     const waiting = sectionAlert(item);
     return (
@@ -148,7 +152,7 @@ export function Sidebar({ items, activeKey, counts, pinned, onTogglePinned, mobi
           onClick={() => {
             // Clicking keeps the choice once the pointer leaves (hover alone does not)
             setHoverSection(null);
-            setOpenSection(open ? null : item.key);
+            setOpenSection(openSection === item.key ? null : item.key);
           }}
           aria-expanded={open}
           title={expanded ? undefined : item.label}

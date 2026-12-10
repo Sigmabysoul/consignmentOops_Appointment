@@ -188,7 +188,7 @@ export function KanbanView({
       </div>
 
       {/* Kanban columns */}
-      <div className="flex gap-3 overflow-x-auto pb-4 scrollbar-thin">
+      <div className="grid grid-cols-1 gap-2 pb-4 sm:grid-cols-2 lg:grid-cols-5">
         {columns.map((col) => {
           const colOrders = loadedByStage(col.stage);
           const colTotal = totalFor(col.stage);
@@ -196,14 +196,14 @@ export function KanbanView({
           return (
             <section
               key={col.id}
-              className="flex min-w-[280px] max-w-[340px] flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-100/60 sm:min-w-[300px]"
+              className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-100/60"
             >
               {/* Column header */}
-              <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-3 py-2.5">
+              <header className="flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-2.5 py-2.5" title={col.hint}>
                 <div className="flex min-w-0 items-center gap-2">
                   <span className={`h-2 w-2 shrink-0 rounded-full ${col.dot}`} aria-hidden />
-                  <h3 className="truncate text-sm font-semibold text-slate-900">{col.title}</h3>
-                  <span className="ui-muted truncate">{col.hint}</span>
+                  <h3 className="truncate text-[13px] font-semibold text-slate-900">{col.title}</h3>
+                  <span className="ui-muted hidden truncate 2xl:inline">{col.hint}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   {col.icon}
@@ -273,7 +273,7 @@ export function KanbanView({
                         </div>
 
                         {/* Boxes · CBM, carrier */}
-                        <div className="flex items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
                           <span className="flex items-center gap-1.5 text-slate-600">
                             <Layers className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                             <span className="tabular-nums">
@@ -283,7 +283,7 @@ export function KanbanView({
                           </span>
 
                           {order.courierPartner && (
-                            <span className="ui-chip max-w-[50%] truncate">
+                            <span className="ui-chip max-w-full truncate">
                               <Truck className="h-3 w-3 shrink-0 text-slate-400" />
                               <span className="truncate">{order.courierPartner}</span>
                             </span>
@@ -345,7 +345,7 @@ export function KanbanView({
                         )}
 
                         {/* Footer: main app link + stage action */}
-                        <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-100 pt-2">
                           <a
                             href={consignmentOrderUrl(order.roPoNumber)}
                             target="_blank"
@@ -357,7 +357,7 @@ export function KanbanView({
                             <ExternalLink className="h-3 w-3" />
                           </a>
 
-                          <div className="flex items-center gap-1">
+                          <div className="ml-auto flex items-center gap-1">
                             {col.id === "remaining_pending" && (
                               <button
                                 type="button"

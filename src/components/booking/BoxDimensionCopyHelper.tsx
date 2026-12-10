@@ -311,7 +311,7 @@ export function BoxDimensionCopyHelper({
     ];
 
     return (
-      <div className="min-w-[190px] max-w-[230px] space-y-1.5">
+      <div className="min-w-[160px] max-w-[200px] space-y-1.5">
         {/* Summary: always visible */}
         <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-1.5">
           <button

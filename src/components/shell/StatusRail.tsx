@@ -34,6 +34,8 @@ export function StatusRail({
   const open = hovered;
   return (
     <div className="relative w-full shrink-0 md:w-[60px]">
+      {/* Stays in view while the list scrolls (below the 60px top bar) */}
+      <div className="md:sticky md:top-[60px] md:h-[calc(100vh-60px)]">
       <aside
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
@@ -88,6 +90,7 @@ export function StatusRail({
           </div>
         )}
       </aside>
+      </div>
     </div>
   );
 }

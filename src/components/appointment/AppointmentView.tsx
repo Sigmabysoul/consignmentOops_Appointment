@@ -259,19 +259,18 @@ export function AppointmentView({
           <table className="ui-table">
             <thead>
               <tr className="select-none">
-                <th className="ui-th whitespace-nowrap">Order</th>
-                <th className="ui-th min-w-[190px] whitespace-nowrap">Master AWB Number</th>
-                <th className="ui-th min-w-[190px] whitespace-nowrap">Appointment</th>
-                <th className="ui-th whitespace-nowrap">Destination</th>
-                <th className="ui-th whitespace-nowrap">Status</th>
-                <th className="ui-th min-w-[180px] whitespace-nowrap text-right">Actions</th>
+                <th className="ui-th">Order</th>
+                <th className="ui-th">Master AWB · Appointment</th>
+                <th className="ui-th">Destination</th>
+                <th className="ui-th">Status</th>
+                <th className="ui-th text-right">Actions</th>
               </tr>
             </thead>
 
             <tbody>
               {orders.length === 0 ? (
                 <tr>
-                  <td colSpan={6}>
+                  <td colSpan={5}>
                     <div className="ui-empty">
                       <Calendar className="h-8 w-8 text-slate-300" />
                       <p className="font-medium text-slate-700">
@@ -332,7 +331,7 @@ export function AppointmentView({
                           <ChannelBadge channel={order.channel} size="sm" />
 
                           <div
-                            className="flex items-center gap-1 text-[11px] text-slate-600"
+                            className="flex items-center gap-1 whitespace-nowrap text-[11px] text-slate-600"
                             title={
                               order.pickupPlan
                                 ? `Planned ${formatDateDisplay(order.pickupPlan.plannedPickupDate)}${order.pickupPlan.rescheduleCount ? ` · moved ${order.pickupPlan.rescheduleCount}×` : ""}`
@@ -342,7 +341,7 @@ export function AppointmentView({
                             <PackageCheck className="h-3.5 w-3.5 text-violet-500" />
                             <span className="text-slate-400">Picked up</span>
                             <span className="font-medium tabular-nums text-slate-800">
-                              {order.actualPickupDate ? formatDateTimeDisplay(order.actualPickupDate) : "time not recorded"}
+                              {order.actualPickupDate ? formatDateTimeDisplay(order.actualPickupDate) : "time n/a"}
                             </span>
                           </div>
 
@@ -368,8 +367,9 @@ export function AppointmentView({
                         </div>
                       </td>
 
-                      {/* Master AWB Number (trackingId) */}
+                      {/* Master AWB Number (trackingId) + appointment date & slot, stacked */}
                       <td className="ui-td">
+                        <div className="space-y-2">
                         {isEditingCn ? (
                           <div className="space-y-1.5">
                             <input
@@ -414,12 +414,13 @@ export function AppointmentView({
                                   setEditingCnOrderId(order.id);
                                   setCnVal(order.trackingId || "");
                                 }}
-                                className="ui-btn-ghost ui-btn-sm text-violet-700 hover:text-violet-800"
+                                title="Edit"
+                                className="ui-btn-ghost ui-btn-sm px-1.5 text-violet-700 hover:text-violet-800"
                               >
                                 {order.trackingId ? (
                                   <>
                                     <Edit2 className="h-3 w-3" />
-                                    <span>Edit</span>
+                                    <span className="sr-only">Edit</span>
                                   </>
                                 ) : (
                                   <span>+ Enter Master AWB</span>
@@ -441,10 +442,7 @@ export function AppointmentView({
                             )}
                           </div>
                         )}
-                      </td>
-
-                      {/* Appointment date & slot */}
-                      <td className="ui-td">
+                        <div className="border-t border-dashed border-slate-200 pt-2">
                         {isEditingDate ? (
                           <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
                             <div>
@@ -498,12 +496,13 @@ export function AppointmentView({
                                   setDateVal(formatDateInputValue(order.appointmentDate));
                                   setSlotVal(order.appointmentSlot || "");
                                 }}
-                                className="ui-btn-ghost ui-btn-sm text-violet-700 hover:text-violet-800"
+                                title="Edit"
+                                className="ui-btn-ghost ui-btn-sm px-1.5 text-violet-700 hover:text-violet-800"
                               >
                                 {order.appointmentDate ? (
                                   <>
                                     <Edit2 className="h-3 w-3" />
-                                    <span>Edit</span>
+                                    <span className="sr-only">Edit</span>
                                   </>
                                 ) : (
                                   <span>+ Set date</span>
@@ -522,11 +521,13 @@ export function AppointmentView({
                             )}
                           </div>
                         )}
+                        </div>
+                        </div>
                       </td>
 
                       {/* Destination */}
                       <td className="ui-td">
-                        <div className="max-w-[220px] space-y-1">
+                        <div className="max-w-[200px] space-y-1">
                           <div className="flex items-start gap-1.5 text-xs font-medium text-slate-800">
                             <Building className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" />
                             <span className="line-clamp-2">{order.warehouseName || "Destination pending"}</span>
@@ -587,7 +588,7 @@ export function AppointmentView({
                             </span>
                           ) : null}
                           {!isDelivered && !isRtoOrder(order) && (subview === "booked" || isUndeliveredOrder(order)) && (
-                            <div className="flex items-center gap-1">
+                            <div className="flex flex-wrap justify-end gap-1">
                               {!isUndeliveredOrder(order) && (
                                 <button
                                   type="button"
@@ -634,7 +635,7 @@ export function AppointmentView({
                             </button>
                           ) : null}
 
-                          <div className="flex items-center gap-0.5">
+                          <div className="flex flex-wrap items-center justify-end gap-0.5">
                             <button
                               type="button"
                               onClick={() => onOpenOrderDrawer(order)}
