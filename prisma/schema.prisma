@@ -82,20 +82,17 @@ model ConsignmentOrder {
   customData        Json          @default("{}")
   createdAt         DateTime      @default(now())
   updatedAt         DateTime      @updatedAt
-  appointmentShared String?
   pouchNo           String?
   trackingStatus    String?
   colorTag          String?
   clientId          String?
   orderDate         DateTime?
-  shipDate          DateTime?
   appointmentDate   DateTime?
   deliveryDate      DateTime?
   pickupDate        DateTime?
   roExpiryDate      DateTime?
   trackingLink      String?
   /// Courier docket / CN number. Entered only in the logistics (appointment) app; read-only in the main app.
-  docketId          String?
   appointmentSlot   String?
   appointmentRaw    String?
   boxCount          Int?
@@ -321,24 +318,6 @@ model AuditLog {
 }
 
 /// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
-model FieldDefinition {
-  id               String   @id @default(uuid())
-  platformCode     String?
-  key              String
-  label            String
-  type             String
-  category         String
-  options          Json?
-  isRequired       Boolean  @default(false)
-  isSearchable     Boolean  @default(true)
-  isSortable       Boolean  @default(true)
-  isEditable       Boolean  @default(true)
-  isVisibleDefault Boolean  @default(true)
-  defaultWidth     String?  @default("150px")
-  sortOrder        Int      @default(0)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @default(now())
-}
 
 model Platform {
   id                String              @id @default(uuid())
@@ -356,7 +335,6 @@ model Platform {
   ClientPreset      ClientPreset[]
   ConsignmentOrder  ConsignmentOrder[]
   MasterProduct     MasterProduct[]
-  SheetIntegration  SheetIntegration[]
 }
 
 model PlatformStatus {
@@ -457,57 +435,8 @@ model OrderStatusHistory {
   @@index([timestamp])
 }
 
-model SheetIntegration {
-  id             String    @id @default(uuid())
-  platformCode   String
-  spreadsheetId  String
-  spreadsheetUrl String?
-  worksheetName  String
-  headerRow      Int       @default(1)
-  syncDirection  String    @default("IMPORT")
-  defaultStatus  String?
-  isActive       Boolean   @default(true)
-  autoSync       Boolean   @default(false)
-  lastSyncAt     DateTime?
-  lastSyncStatus String?
-  lastSyncError  String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @default(now())
-  Platform       Platform  @relation(fields: [platformCode], references: [code], onDelete: Cascade, map: "fk_sheet_platform")
 
-  @@unique([platformCode, worksheetName], map: "SheetIntegration_platformCode_worksheetName_unique")
-}
 
-model SheetMapping {
-  id            String   @id @default(uuid())
-  integrationId String
-  sheetColumn   String
-  appField      String
-  defaultValue  String?
-  transformRule String?
-  isRequired    Boolean  @default(false)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @default(now())
-
-  @@unique([integrationId, sheetColumn], map: "SheetMapping_integrationId_sheetColumn_unique")
-}
-
-model SheetSyncLog {
-  id             String   @id @default(uuid())
-  integrationId  String?
-  platformCode   String
-  action         String
-  status         String
-  totalRows      Int      @default(0)
-  importedCount  Int      @default(0)
-  updatedCount   Int      @default(0)
-  skippedCount   Int      @default(0)
-  errorCount     Int      @default(0)
-  details        Json?
-  executedById   String?
-  executedByName String?
-  createdAt      DateTime @default(now())
-}
 
 model UserPreference {
   id        String   @id @default(uuid())

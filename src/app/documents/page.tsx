@@ -150,6 +150,26 @@ export default function DocumentsVaultPage() {
     }
   };
 
+  // RO folders whose RO number (or LR number) matches the search: shown whole, every document in the folder
+  const matchingRoFolders = useMemo(() => {
+    if (!search.trim() || !vaultTree?.platforms) return null;
+    const q = search.trim().toLowerCase();
+    const results: Array<{ platformId: string; platform: string; year: string; month: string; ro: VaultRoFolder }> = [];
+    for (const plat of vaultTree.platforms) {
+      if (channelFilter !== "ALL" && plat.platform !== channelFilter) continue;
+      for (const yr of plat.years) {
+        for (const mo of yr.months) {
+          for (const ro of mo.roFolders) {
+            if (ro.roNumber.toLowerCase().includes(q) || (ro.lrNumber || "").toLowerCase().includes(q)) {
+              results.push({ platformId: plat.platform, platform: plat.displayName || plat.platform, year: yr.year, month: mo.month, ro });
+            }
+          }
+        }
+      }
+    }
+    return results;
+  }, [search, vaultTree, channelFilter]);
+
   // Global Live Search across the vault tree (file name, document kind, RO, LR number, platform, year, month)
   const matchingVaultFiles = useMemo(() => {
     if (!search.trim() || !vaultTree?.platforms) return null;
@@ -161,11 +181,11 @@ export default function DocumentsVaultPage() {
         for (const mo of yr.months) {
           for (const ro of mo.roFolders) {
             for (const f of ro.files) {
+              // Files of a matching RO folder are listed under that folder instead
+              if (ro.roNumber.toLowerCase().includes(q) || (ro.lrNumber || "").toLowerCase().includes(q)) continue;
               if (
                 f.name.toLowerCase().includes(q) ||
                 f.slotLabel.toLowerCase().includes(q) ||
-                ro.roNumber.toLowerCase().includes(q) ||
-                (ro.lrNumber || "").toLowerCase().includes(q) ||
                 (ro.warehouseName || "").toLowerCase().includes(q) ||
                 plat.platform.toLowerCase().includes(q) ||
                 plat.displayName.toLowerCase().includes(q) ||
@@ -415,8 +435,76 @@ export default function DocumentsVaultPage() {
               </div>
             </div>
 
-            {/* Global Live Search Results Panel */}
-            {matchingVaultFiles !== null && viewMode === "folders" && (
+            {/* RO folders matching the search: the whole folder with every document in it */}
+            {matchingRoFolders !== null && matchingRoFolders.length > 0 && viewMode === "folders" && (
+              <div className="space-y-3">
+                {matchingRoFolders.map((res) => (
+                  <div key={res.ro.orderId} className="bg-white rounded-2xl border border-indigo-200 shadow-xs overflow-hidden">
+                    <div className="p-3.5 sm:p-4 bg-indigo-50/60 border-b border-indigo-100 flex items-center justify-between gap-3 flex-wrap">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                          <FolderOpen className="w-4.5 h-4.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-black text-slate-900 truncate">RO #{res.ro.roNumber}</span>
+                            <LrChip lr={res.ro.lrNumber} />
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-mono truncate">
+                            📁 {res.platform} / {res.year} / {res.month}
+                            {res.ro.warehouseName ? ` · ${res.ro.warehouseName}` : ""} · {res.ro.files.length} file{res.ro.files.length === 1 ? "" : "s"}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNavPath([res.platformId, res.year, res.month, res.ro.orderId]);
+                          setSearch("");
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <span>Open folder</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    {res.ro.files.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-400 italic">This folder has no documents yet.</div>
+                    ) : (
+                      <div className="divide-y divide-slate-100">
+                        {res.ro.files.map((f) => (
+                          <div key={f.docId} className="px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50/80">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText className="w-4 h-4 text-indigo-600 shrink-0" />
+                              <span className="text-xs font-bold text-slate-800 truncate" title={f.name}>{f.name}</span>
+                              <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500 shrink-0 hidden sm:inline">{f.slotLabel}</span>
+                            </div>
+                            <div className="flex items-center gap-3 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => openPreview(f.name, f.fileUrl, f.downloadUrl)}
+                                className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
+                                title="Instant In-App Document Preview"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Preview</span>
+                              </button>
+                              <a href={f.downloadUrl} download={f.name} className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1">
+                                <Download className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">Download</span>
+                              </a>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Global Live Search Results Panel (hidden when only whole RO folders matched) */}
+            {matchingVaultFiles !== null && viewMode === "folders" && !(matchingVaultFiles.length === 0 && (matchingRoFolders?.length || 0) > 0) && (
               <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden p-5 space-y-4">
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <div className="flex items-center gap-2">

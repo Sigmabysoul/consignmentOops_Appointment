@@ -49,7 +49,6 @@ export interface AppointmentOrder {
   courierPartner: string | null;
   trackingLink: string | null;
   /** Courier docket / CN number: entered only in this app (read-only in the main app). */
-  docketId?: string | null;
   appointmentId: string | null;
   appointmentDate: string | null;
   appointmentSlot: string | null;
