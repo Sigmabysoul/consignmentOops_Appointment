@@ -23,7 +23,7 @@ import { ensureChangeApprovalTable, recordJuniorChanges, type ChangeInput } from
 import { LOCAL_COURIER_NAME, isSameCourier } from "./courier-defaults";
 import { hasInTransitMarker, isClosedOrder } from "./order-filters";
 import { localTripRefusal } from "./courier-booking-guards";
-import { formatDateInputValue, istDayStart } from "./date-utils";
+import { formatDateInputValue, isSameIstDay, istDayStart } from "./date-utils";
 import {
   loadWithBuffer,
   usableCapacity,
@@ -84,10 +84,6 @@ export interface LocalTrip {
 export type TripResult = { ok: true; trip: LocalTrip } | { ok: false; status: number; error: string };
 export type TripListFilter = "upcoming" | "past" | "cancelled";
 
-/** errorType of a refusal from another screen because the order is on an active local trip. */
-export const ON_LOCAL_TRIP = "ON_LOCAL_TRIP";
-/** Refusal text for that case. Pure. */
-export const onLocalTripMessage = (tripNumber: number) => `On local trip T-${tripNumber}: reschedule or cancel it in the Local planner`;
 
 const VEHICLE_NO_MAX = 30;
 const DRIVER_PHONE_MAX = 40;
@@ -722,6 +718,39 @@ export async function detachOrderFromTrip(
   opts: { bookedAt: string | Date; changedBy?: string | null }
 ): Promise<Array<{ id: string; number: number; cancelled: boolean }>> {
   const trips: any[] = await tx.$queryRawUnsafe(`${BOOKED_TRIPS_OF_ORDER_SQL} FOR UPDATE OF t`, orderId, new Date(opts.bookedAt));
+  return detachFromTrips(tx, orderId, trips, reason, { changedBy: opts.changedBy ?? null, clearTripDate: true });
+}
+
+/**
+ * Takes one order off every BOOKED trip it is on, inside the caller's transaction: the normal way
+ * to change a local order (a new pickup date or another courier) without the Local planner. The
+ * trip keeps its other orders and is CANCELLED when none is left; the Master AWB the trip wrote
+ * leaves with the order. `clearTripDate` also clears the order's planned pickup date when it is
+ * still the trip's date (leave it false when the caller sets a date itself or the date stays).
+ * Call ensureLocalPlannerTables() and ensurePickupPlanTables() before opening the transaction.
+ */
+export async function detachOrderFromActiveTrips(
+  tx: any,
+  orderId: string,
+  reason: string,
+  opts: { changedBy?: string | null; clearTripDate?: boolean } = {}
+): Promise<Array<{ id: string; number: number; cancelled: boolean }>> {
+  const trips: any[] = await tx.$queryRawUnsafe(`${ACTIVE_TRIPS_OF_ORDER_SQL} FOR UPDATE OF t`, orderId);
+  return detachFromTrips(tx, orderId, trips, reason, { changedBy: opts.changedBy ?? null, clearTripDate: Boolean(opts.clearTripDate) });
+}
+
+const ACTIVE_TRIPS_OF_ORDER_SQL = `SELECT t."id", t."number", t."pickupDate" FROM "LocalTrip" t
+      WHERE t."status" = 'BOOKED'
+        AND EXISTS (SELECT 1 FROM "LocalTripOrder" o WHERE o."tripId" = t."id" AND o."orderId" = $1 AND o."active")
+      ORDER BY t."id"`;
+
+async function detachFromTrips(
+  tx: any,
+  orderId: string,
+  trips: any[],
+  reason: string,
+  opts: { changedBy: string | null; clearTripDate: boolean }
+): Promise<Array<{ id: string; number: number; cancelled: boolean }>> {
   const out: Array<{ id: string; number: number; cancelled: boolean }> = [];
   for (const t of trips) {
     await tx.$executeRawUnsafe(
@@ -745,7 +774,7 @@ export async function detachOrderFromTrip(
           data: {
             orderId,
             userId: null,
-            userName: opts.changedBy ?? "System",
+            userName: opts.changedBy || "System",
             userRole: null,
             action: "UPDATE",
             fieldChanged: "trackingId",
@@ -767,13 +796,12 @@ export async function detachOrderFromTrip(
         WHERE "id" = $1`,
       t.id, cancelled
     );
-    const plan: any[] = await tx.$queryRawUnsafe(
-      `SELECT "plannedPickupDate" FROM "LogisticsPickupPlan" WHERE "orderId" = $1`,
-      orderId
-    );
+    const plan: any[] = opts.clearTripDate
+      ? await tx.$queryRawUnsafe(`SELECT "plannedPickupDate" FROM "LogisticsPickupPlan" WHERE "orderId" = $1`, orderId)
+      : [];
     const current = plan[0]?.plannedPickupDate ? new Date(plan[0].plannedPickupDate).getTime() : null;
     if (current !== null && t.pickupDate && current === new Date(t.pickupDate).getTime()) {
-      await applyPlannedPickupDate(tx, orderId, null, { reason, changedBy: opts.changedBy ?? null });
+      await applyPlannedPickupDate(tx, orderId, null, { reason, changedBy: opts.changedBy });
     }
     out.push({ id: t.id, number: Number(t.number), cancelled });
   }
@@ -961,6 +989,61 @@ export async function rescheduleTrip(user: SessionUser, tripId: string, pickupDa
   }
   const trip = await loadTrip(tripId);
   return trip ? { ok: true, trip } : fail(404, "Trip not found");
+}
+
+export type LocalOrderDateResult =
+  | { ok: true; changed: boolean; previous: Date | null; note: string; juniorRecorded: boolean }
+  | { ok: false; status: number; error: string };
+
+/**
+ * New planned pickup date for an order on a BOOKED local trip, from the normal pickup-date edit
+ * (no Local planner needed):
+ *  - the order is the trip's only order → the whole trip moves to the new date (truck, Master AWB
+ *    and the order's date together, exactly as a Local planner reschedule);
+ *  - the trip carries other orders too, or the date is cleared → this order leaves the trip and
+ *    gets the new date; the truck still goes on its day with the others.
+ */
+export async function changeLocalOrderPickupDate(
+  user: SessionUser,
+  orderId: string,
+  trip: { id: string; number: number },
+  date: Date | null,
+  reason: string | null
+): Promise<LocalOrderDateResult> {
+  await ensureLocalPlannerTables();
+  const tripRows: any[] = await db.$queryRawUnsafe(`SELECT "pickupDate" FROM "LocalTrip" WHERE "id" = $1`, trip.id);
+  const tripDate: Date | null = tripRows[0]?.pickupDate ? new Date(tripRows[0].pickupDate) : null;
+  if (date && tripDate && isSameIstDay(date, tripDate)) {
+    return { ok: true, changed: false, previous: tripDate, note: "", juniorRecorded: false };
+  }
+  const others: any[] = await db.$queryRawUnsafe(
+    `SELECT COUNT(DISTINCT "orderId")::int AS "n" FROM "LocalTripOrder" WHERE "tripId" = $1 AND "active" AND "orderId" <> $2`,
+    trip.id, orderId
+  );
+  const alone = Number(others[0]?.n ?? 0) === 0;
+
+  if (alone && date && !pastPickupDateError(date)) {
+    const moved = await rescheduleTrip(user, trip.id, formatDateInputValue(date));
+    if (!moved.ok) return moved;
+    return { ok: true, changed: true, previous: tripDate, note: `Local trip T-${trip.number} moved to the same day`, juniorRecorded: true };
+  }
+
+  await ensurePickupPlanTables();
+  const who = actorName(user);
+  const why = reason?.trim() || `Pickup date changed by ${who}`;
+  const result = await db.$transaction(
+    async (tx: any) => {
+      const detached = await detachOrderFromActiveTrips(tx, orderId, why, { changedBy: who });
+      const plan = await applyPlannedPickupDate(tx, orderId, date, { reason, changedBy: who });
+      return { detached, plan };
+    },
+    { timeout: 30_000 }
+  );
+  const t = result.detached[0];
+  const note = t
+    ? `Taken off local trip T-${t.number}${t.cancelled ? " (the trip had no other order and was cancelled)" : ""}`
+    : "";
+  return { ok: true, changed: result.plan.changed || result.detached.length > 0, previous: result.plan.previous, note, juniorRecorded: false };
 }
 
 export async function updateTripVehicle(

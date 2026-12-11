@@ -7,7 +7,9 @@ import { channelScopeWhere, hasPickupSheetAuthority, isJuniorLogistics, type Per
 import { isFlipkartFbfOrFksb } from "@/lib/courier-defaults";
 import { APPOINTMENT_APP_VISIBILITY, isClosedOrder, isVisibleInAppointmentApp } from "@/lib/order-filters";
 import { canSeeOrder } from "@/lib/permissions";
-import { getActiveTripsMap, onLocalTripMessage } from "@/lib/local-trips";
+import { detachOrderFromActiveTrips } from "@/lib/local-trips";
+import { ensureLocalPlannerTables } from "@/lib/local-planner-storage";
+import { ensurePickupPlanTables } from "@/lib/pickup-plan";
 import { recordJuniorChanges, type ChangeInput } from "@/lib/change-approvals";
 import {
   EKART_COURIER,
@@ -116,7 +118,7 @@ export interface ApplyItem {
 }
 
 export type ApplyResult =
-  | { orderId: string; ok: true; order: PickupSheetOrderSnapshot; needsApproval: boolean }
+  | { orderId: string; ok: true; order: PickupSheetOrderSnapshot; needsApproval: boolean; note?: string }
   | { orderId: string; ok: false; error: string; code?: string };
 
 type Actor = PermissionHolder & { id: string; name?: string | null; username: string; department?: string | null };
@@ -131,6 +133,9 @@ export async function applyPickupSheetItem(user: Actor, item: ApplyItem): Promis
   const orderId = String(item.orderId || "");
   if (!isValidLr(lr)) return { orderId, ok: false, error: "LR must be 8–14 digits", code: "BAD_LR" };
 
+  // Planner tables are created outside the transaction (an order may leave a local trip below)
+  await ensureLocalPlannerTables();
+  await ensurePickupPlanTables();
   try {
     return await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "ConsignmentOrder" WHERE id = ${orderId} FOR UPDATE`;
@@ -162,10 +167,12 @@ export async function applyPickupSheetItem(user: Actor, item: ApplyItem): Promis
       }
 
       const courierChanges = !isEkartCourier(existing.courierPartner);
-      if (courierChanges) {
-        const trip = (await getActiveTripsMap([orderId], tx)).get(orderId);
-        if (trip) return { orderId, ok: false as const, error: onLocalTripMessage(trip.number), code: "ON_LOCAL_TRIP" };
-      }
+      // An order on a local trip leaves it: Ekart picks it up now (its planned date stays)
+      const leftTrips = courierChanges
+        ? await detachOrderFromActiveTrips(tx, orderId, `Flipkart pickup sheet: courier changed to ${EKART_COURIER}`, {
+            changedBy: user.name || user.username,
+          })
+        : [];
 
       const boxes = labelBoxCount({ boxCount: existing.boxCount ?? null }, item.sheetBoxes ?? null);
       const labels = ekartChildLabels(lr, boxes);
@@ -234,7 +241,9 @@ export async function applyPickupSheetItem(user: Actor, item: ApplyItem): Promis
         await recordJuniorChanges(user, existing, changes, tx);
       }
 
-      return { orderId, ok: true as const, order: snapshotOf(updated), needsApproval: junior };
+      const left = leftTrips[0];
+      const note = left ? `Taken off local trip T-${left.number}${left.cancelled ? " (trip cancelled: no other order)" : ""}` : undefined;
+      return { orderId, ok: true as const, order: snapshotOf(updated), needsApproval: junior, ...(note ? { note } : {}) };
     });
   } catch (err) {
     console.error("[flipkart-pickup-sheet] apply failed:", err);

@@ -3,7 +3,8 @@
  *   - "Book couriers" (courier.book) per platform, like PUT /api/orders/[id]/pickup-plan;
  *   - no Local trip for an order live with Delhivery / Shiprocket (no double booking);
  *   - R13: a senior rejecting a junior's planner booking takes the order off that trip;
- *   - other screens can't move a trip order's date or courier behind the trip's back;
+ *   - other screens change a trip order's date or courier the normal way and the trip follows
+ *     (a one-order trip moves with the date; otherwise the order leaves the trip);
  *   - an order on a platform the user can't see never shows up and can't be booked; no past dates.
  * Run: npx tsx --test tests/local-planner-gates.test.ts (with DATABASE_URL pointing at a test database).
  */
@@ -26,6 +27,7 @@ import { GET as overviewGet } from "../src/app/api/local-planner/overview/route"
 import { PUT as pickupPlanPut } from "../src/app/api/orders/[id]/pickup-plan/route";
 import { PATCH as orderPatch } from "../src/app/api/orders/[id]/route";
 import { getSelectableCouriersForChannel, isLocalCourier } from "../src/lib/courier-defaults";
+import { formatDateInputValue } from "../src/lib/date-utils";
 
 describe("local planner gates (needs Postgres)", () => {
   const stamp = Date.now();
@@ -109,7 +111,7 @@ describe("local planner gates (needs Postgres)", () => {
       ids[k] = o.id;
       orderIds.push(o.id);
     };
-    for (const k of ["P1", "P2", "J1", "J2", "J3", "K1"]) await create(k);
+    for (const k of ["P1", "P2", "J1", "J2", "J3", "K1", "M1", "S1", "S2"]) await create(k);
     await create("DL", { customData: { delhivery: { lrn: `LR-${stamp}` } } });
     // Same warehouse, but a platform no test user holds.
     await create("HID", { channel: `LPGHIDE${stamp}` });
@@ -253,44 +255,63 @@ describe("local planner gates (needs Postgres)", () => {
     assert.equal((await getActiveTripsMap([ids.J3])).size, 0);
     assert.equal(await tripStatus(trip.id), "CANCELLED");
   });
-  it("4. an order on a trip: pickup-plan PUT and a courier change away from Local -> 409 ON_LOCAL_TRIP", async () => {
-    const res = await book("booker", ["K1"]);
-    assert.equal(res.status, 201, await res.clone().text());
-    const { trip } = await res.json();
-    const want = `On local trip T-${trip.number}: reschedule or cancel it in the Local planner`;
-    const planBefore = (await getPickupPlansMap([ids.K1])).get(ids.K1)?.plannedPickupDate;
-
-    const put = await pickupPlanPut(
-      new NextRequest(`http://localhost:3001/api/orders/${ids.K1}/pickup-plan`, {
+  const putPlan = (k: string, plannedPickupDate: string | null) =>
+    pickupPlanPut(
+      new NextRequest(`http://localhost:3001/api/orders/${ids[k]}/pickup-plan`, {
         method: "PUT",
         headers: auth("booker"),
-        body: JSON.stringify({ plannedPickupDate: inDays(5) }),
+        body: JSON.stringify({ plannedPickupDate }),
       }),
-      { params: Promise.resolve({ id: ids.K1 }) }
+      { params: Promise.resolve({ id: ids[k] }) }
     );
-    assert.equal(put.status, 409);
-    const putBody = await put.json();
-    assert.equal(putBody.errorType, "ON_LOCAL_TRIP");
-    assert.equal(putBody.error, want);
-    assert.equal((await getPickupPlansMap([ids.K1])).get(ids.K1)?.plannedPickupDate, planBefore);
+  const patchCourier = (k: string, courierPartner: string | null) =>
+    orderPatch(
+      new NextRequest(`http://localhost:3001/api/orders/${ids[k]}`, { method: "PATCH", headers: auth("booker"), body: JSON.stringify({ courierPartner }) }),
+      { params: Promise.resolve({ id: ids[k] }) }
+    );
+  const tripDay = async (tripId: string) =>
+    new Date(((await db.$queryRawUnsafe(`SELECT "pickupDate" FROM "LocalTrip" WHERE "id" = $1`, tripId)) as any[])[0].pickupDate).getTime();
 
-    const other = getSelectableCouriersForChannel(channel).find((c) => !isLocalCourier(c));
-    for (const courierPartner of [other, null].filter((c) => c !== undefined)) {
-      const patch = await orderPatch(
-        new NextRequest(`http://localhost:3001/api/orders/${ids.K1}`, {
-          method: "PATCH",
-          headers: auth("booker"),
-          body: JSON.stringify({ courierPartner }),
-        }),
-        { params: Promise.resolve({ id: ids.K1 }) }
-      );
-      assert.equal(patch.status, 409, `courier -> ${courierPartner}`);
-      const body = await patch.json();
-      assert.equal(body.errorType, "ON_LOCAL_TRIP");
-      assert.equal(body.error, want);
-    }
-    assert.equal((await db.consignmentOrder.findUnique({ where: { id: ids.K1 } }))!.courierPartner, "Local");
-    assert.equal((await getActiveTripsMap([ids.K1])).get(ids.K1)?.id, trip.id);
+  it("4a. the only order on a trip: a new pickup date moves the whole trip; a courier change takes it off", async () => {
+    // K1 stays booked for the later tests
+    assert.equal((await book("booker", ["K1"])).status, 201);
+    const res = await book("booker", ["M1"]);
+    assert.equal(res.status, 201, await res.clone().text());
+    const { trip } = await res.json();
+
+    const put = await putPlan("M1", inDays(5));
+    assert.equal(put.status, 200, await put.clone().text());
+    assert.match(String((await put.json()).tripNote), new RegExp(`T-${trip.number}`));
+    const planned = (await getPickupPlansMap([ids.M1])).get(ids.M1)!.plannedPickupDate;
+    assert.equal(await tripDay(trip.id), new Date(planned).getTime(), "trip and order moved together");
+    assert.equal((await getActiveTripsMap([ids.M1])).get(ids.M1)?.id, trip.id, "still on the trip");
+
+    const other = getSelectableCouriersForChannel(channel).find((c) => !isLocalCourier(c))!;
+    const patch = await patchCourier("M1", other);
+    assert.equal(patch.status, 200, await patch.clone().text());
+    assert.ok(((await patch.json()).warnings || []).some((w: string) => w.includes(`T-${trip.number}`)));
+    assert.equal((await getActiveTripsMap([ids.M1])).size, 0);
+    assert.equal(await tripStatus(trip.id), "CANCELLED", "no order left on it");
+    assert.equal((await getPickupPlansMap([ids.M1])).get(ids.M1)?.plannedPickupDate?.valueOf(), planned.valueOf(), "the date stays");
+  });
+
+  it("4b. a trip with other orders: a new date takes just that order off; the trip keeps its day", async () => {
+    const res = await book("booker", ["S1", "S2"]);
+    assert.equal(res.status, 201, await res.clone().text());
+    const { trip } = await res.json();
+    const dayBefore = await tripDay(trip.id);
+
+    const put = await putPlan("S1", inDays(6));
+    assert.equal(put.status, 200, await put.clone().text());
+    assert.match(String((await put.json()).tripNote), /Taken off local trip/);
+    assert.equal((await getActiveTripsMap([ids.S1])).size, 0);
+    assert.equal((await getActiveTripsMap([ids.S2])).get(ids.S2)?.id, trip.id);
+    assert.equal(await tripStatus(trip.id), "BOOKED");
+    assert.equal(await tripDay(trip.id), dayBefore);
+    assert.equal(
+      formatDateInputValue((await getPickupPlansMap([ids.S1])).get(ids.S1)!.plannedPickupDate),
+      inDays(6)
+    );
   });
   it("7b. an order on a platform the user can't see is not in the overview or plan and can't be booked", async () => {
     const body = await plan("booker");

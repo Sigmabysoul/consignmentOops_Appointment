@@ -53,6 +53,7 @@ export function PlannedPickupCell({ order, onSaved }: PlannedPickupCellProps) {
       if (!res.ok) throw new Error(data.error || "Could not save the planned pickup date");
       showToast(
         (value === null ? "Planned pickup cleared" : plan ? `Pickup moved to ${formatDateDisplay(value)}` : `Pickup booked for ${formatDateDisplay(value)}`) +
+          (data.tripNote ? `. ${data.tripNote}` : "") +
           (data.needsApproval ? ": needs senior approval" : ""),
         data.needsApproval ? "info" : "success"
       );
