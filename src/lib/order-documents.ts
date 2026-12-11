@@ -14,9 +14,9 @@
  *   shipments, whose LR copy is the docket.
  * - POD: uploaded through "Mark Delivered" (POD is mandatory for Delivered), shown here.
  */
-import { normalizeCourierName } from "@/lib/courier-defaults";
+import { getEffectiveCourierPartner, normalizeCourierName } from "@/lib/courier-defaults";
 
-export type DocumentSlot = "TAX_INVOICE" | "SHIPPING_LABEL" | "APPOINTMENT_SLIP" | "EWAY_BILL" | "DOCKET" | "POD";
+export type DocumentSlot = "TAX_INVOICE" | "SHIPPING_LABEL" | "FBF_BOX_LABEL" | "APPOINTMENT_SLIP" | "EWAY_BILL" | "DOCKET" | "POD";
 
 /**
  * Where an upload goes: stored in the shared DB ("local"), stored there and then processed by the
@@ -50,8 +50,16 @@ export const DOCUMENT_SLOTS: DocumentSlotConfig[] = [
   {
     slot: "SHIPPING_LABEL",
     label: "Courier shipping label",
-    hint: "Carrier label PDF. The main app reads each box's AWB from it for the BoxTrace dual scan.",
+    hint: "Delhivery / Amazon ATS label PDF. The main app reads each box's AWB from it for the BoxTrace dual scan.",
     docTypes: ["SHIPPING_LABEL", "LABEL"],
+    extensions: ["pdf", "png", "jpg", "jpeg"],
+    storage: "main-app",
+  },
+  {
+    slot: "FBF_BOX_LABEL",
+    label: "Flipkart box label",
+    hint: "Ekart / Flipkart box label PDF. The main app reads each box's barcode for the BoxTrace dual scan and re-lays the PDF out for printing.",
+    docTypes: ["FBF_BOX_LABEL", "FLIPKART_BOX_LABEL"],
     extensions: ["pdf", "png", "jpg", "jpeg"],
     storage: "main-app",
   },
@@ -107,6 +115,37 @@ export function isDelhiveryOneShipment(order: { courierPartner?: string | null; 
   if (courier === "Delhivery One" || courier === "Delhivery Enterprise") return true;
   const delhivery = ((order.customData as Record<string, any>) || {}).delhivery;
   return Boolean(delhivery && typeof delhivery === "object" && delhivery.lrn);
+}
+
+/** Slots that hand a courier label to the main app for box barcodes (one per courier family). */
+export const COURIER_LABEL_SLOTS: DocumentSlot[] = ["SHIPPING_LABEL", "FBF_BOX_LABEL"];
+
+export function isCourierLabelSlot(slot: DocumentSlot | null | undefined): boolean {
+  return Boolean(slot && COURIER_LABEL_SLOTS.includes(slot));
+}
+
+/**
+ * The courier label slot an order takes (mirrors the main app's courierLabelDocTypeFor):
+ * Delhivery One / Enterprise and Amazon ATS → courier shipping label, Ekart → Flipkart box label,
+ * anything else → none. A blank courier counts as the platform's default (Amazon ATS / Ekart).
+ */
+export function courierLabelSlotFor(
+  order: { channel?: string | null; courierPartner?: string | null } | null | undefined
+): DocumentSlot | null {
+  if (!order) return null;
+  const courier = normalizeCourierName(getEffectiveCourierPartner(order.channel, order.courierPartner));
+  if (courier === "Ekart") return "FBF_BOX_LABEL";
+  if (courier === "Delhivery One" || courier === "Delhivery Enterprise" || courier === "Amazon ATS") return "SHIPPING_LABEL";
+  return null;
+}
+
+/** Is this slot offered for this order? Courier label slots only for their own courier. */
+export function isSlotShownFor(
+  slot: DocumentSlotConfig,
+  order: { channel?: string | null; courierPartner?: string | null } | null | undefined
+): boolean {
+  if (!isCourierLabelSlot(slot.slot)) return true;
+  return courierLabelSlotFor(order) === slot.slot;
 }
 
 /** Is this slot optional for this order? (A missing required file shows as "Missing".) */

@@ -29,7 +29,7 @@ describe("Order document slots", () => {
     assert.equal(isAcceptedForSlot(slotConfig("SHIPPING_LABEL")!, "label.pdf"), true);
     assert.equal(isAcceptedForSlot(slotConfig("SHIPPING_LABEL")!, "label.exe"), false);
     assert.equal(safeFileName("../../etc/passwd"), ".._.._etc_passwd");
-    assert.equal(DOCUMENT_SLOTS.length, 6);
+    assert.equal(DOCUMENT_SLOTS.length, 7); // + Flipkart box label (Ekart)
     assert.equal(new Set(DOCUMENT_SLOTS.flatMap((d) => d.docTypes)).size, DOCUMENT_SLOTS.flatMap((d) => d.docTypes).length, "no doc type fills two slots");
   });
   it("the appointment desk offers slip (optional), e-way bill, docket paper and POD", () => {

@@ -63,7 +63,7 @@ export async function uploadOrderDocument(orderId: string, slot: DocumentSlotCon
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Upload failed (HTTP ${res.status})`);
 
-    if (slot.slot === "SHIPPING_LABEL") {
+    if (slot.slot === "SHIPPING_LABEL" || slot.slot === "FBF_BOX_LABEL") {
       const n = Number(data.extractedBarcodeCount) || 0;
       return {
         ok: true,

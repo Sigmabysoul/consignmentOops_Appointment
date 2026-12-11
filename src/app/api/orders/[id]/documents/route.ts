@@ -5,6 +5,9 @@ import { db } from "@/lib/db";
 import { isVisibleInAppointmentApp } from "@/lib/order-filters";
 import {
   DOCUMENT_SLOTS,
+  courierLabelSlotFor,
+  isCourierLabelSlot,
+  isSlotShownFor,
   LOGISTICS_HANDOFF_KEY,
   MAX_DOCUMENT_BYTES,
   OrderDocumentView,
@@ -29,6 +32,7 @@ async function loadVisibleOrder(id: string, user: PermissionHolder) {
       id: true,
       roPoNumber: true,
       channel: true,
+      courierPartner: true,
       status: true,
       courierStatus: true,
       isDeleted: true,
@@ -402,11 +406,24 @@ async function postHandler(req: NextRequest, { params }: { params: Promise<{ id:
     }
 
     // Shipping label / appointment slip: stored here, then processed by the main consignment app
-    const isLabel = slot.slot === "SHIPPING_LABEL";
+    const isLabel = isCourierLabelSlot(slot.slot);
     if (isLabel && !canManageLabels(user, order.channel)) {
       return NextResponse.json(
         { error: `Forbidden: uploading courier shipping labels needs the 'Shipping labels' permission on ${order.channel}.` },
         { status: 403 }
+      );
+    }
+    // One label kind per courier: courier shipping label (Delhivery / Amazon ATS), Flipkart box label (Ekart)
+    if (isLabel && !isSlotShownFor(slot, order)) {
+      const want = slotConfig(courierLabelSlotFor(order) || "");
+      return NextResponse.json(
+        {
+          error: want
+            ? `This order ships by ${order.courierPartner || "its platform courier"}: upload the ${want.label.toLowerCase()} instead.`
+            : `No courier label for this order's courier (${order.courierPartner || "none"}): labels are for Delhivery / Amazon ATS or Ekart.`,
+          code: "WRONG_LABEL_FOR_COURIER",
+        },
+        { status: 400 }
       );
     }
     const handoff = await handOffToMainApp({

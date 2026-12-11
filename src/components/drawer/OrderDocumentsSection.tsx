@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Tag, ClipboardCheck, Upload, ExternalLink, AlertCircle, CheckCircle2, Loader2, CalendarClock, ShieldCheck, ScrollText } from "lucide-react";
 import type { AppointmentOrder } from "@/lib/types";
-import { DOCUMENT_SLOTS, DocumentSlot, DocumentSlotConfig, OrderDocumentView, isSlotOptionalFor } from "@/lib/order-documents";
+import { DOCUMENT_SLOTS, DocumentSlot, DocumentSlotConfig, OrderDocumentView, isCourierLabelSlot, isSlotOptionalFor, isSlotShownFor } from "@/lib/order-documents";
 import { isOnAppointmentDesk, isPodPendingOrder } from "@/lib/order-filters";
 import { formatDateTimeDisplay } from "@/lib/date-utils";
 import { useToast } from "@/components/ui/Toast";
@@ -12,6 +12,7 @@ import { formatEwayBillNumber, uploadOrderDocument } from "@/components/drawer/o
 const SLOT_ICONS: Record<DocumentSlot, React.ComponentType<{ className?: string }>> = {
   TAX_INVOICE: FileText,
   SHIPPING_LABEL: Tag,
+  FBF_BOX_LABEL: Tag,
   APPOINTMENT_SLIP: CalendarClock,
   EWAY_BILL: ShieldCheck,
   DOCKET: ScrollText,
@@ -100,7 +101,7 @@ export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }
       )}
 
       <div className="ui-card divide-y divide-slate-100 overflow-hidden">
-        {DOCUMENT_SLOTS.map((slot) => {
+        {DOCUMENT_SLOTS.filter((slot) => isSlotShownFor(slot, order)).map((slot) => {
           const Icon = SLOT_ICONS[slot.slot];
           const slotDocs = docs.filter((d) => d.slot === slot.slot);
           const latest = slotDocs[0];
@@ -152,7 +153,7 @@ export function OrderDocumentsSection({ order, onMarkDelivered, onOrderUpdated }
                         EWB {formatEwayBillNumber(ewayNumber)}
                       </span>
                     )}
-                    {slot.slot === "SHIPPING_LABEL" && labelCount > 0 && (
+                    {isCourierLabelSlot(slot.slot) && labelCount > 0 && (
                       <span className="ui-chip">
                         {labelCount} box label{labelCount === 1 ? "" : "s"} for BoxTrace
                       </span>
