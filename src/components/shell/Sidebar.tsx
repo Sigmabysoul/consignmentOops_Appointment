@@ -22,6 +22,7 @@ import {
   Home,
   Package,
   Route,
+  ScanLine,
   ShieldCheck,
   Truck,
   X,
@@ -38,6 +39,7 @@ const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   calculator: Calculator,
   external: ExternalLink,
   truck: Truck,
+  scan: ScanLine,
 };
 
 export const SIDEBAR_EXPANDED = 228;

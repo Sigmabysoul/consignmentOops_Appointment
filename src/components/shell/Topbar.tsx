@@ -18,6 +18,7 @@ import {
   LogOut,
   Menu,
   RefreshCw,
+  ScanLine,
   Search,
   Shield,
   ShieldCheck,
@@ -297,13 +298,16 @@ export function Topbar({
               </Link>
               {onOpenPresets ? (
                 <button type="button" onClick={() => { setMenu(null); onOpenPresets(); }} className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-[13px] text-[#2b2b2b] hover:bg-ink-50">
-                  <Sliders className="h-4 w-4 text-ink-500" /> Rate presets
+                  <Sliders className="h-4 w-4 text-ink-500" /> OM Logistics rate presets
                 </button>
               ) : (
                 <Link href="/?presets=1" onClick={() => setMenu(null)} className="flex items-center gap-2.5 px-3 py-2 text-[13px] text-[#2b2b2b] hover:bg-ink-50">
-                  <Sliders className="h-4 w-4 text-ink-500" /> Rate presets
+                  <Sliders className="h-4 w-4 text-ink-500" /> OM Logistics rate presets
                 </Link>
               )}
+              <Link href="/flipkart-pickup-sheet" onClick={() => setMenu(null)} className="flex items-center gap-2.5 px-3 py-2 text-[13px] text-[#2b2b2b] hover:bg-ink-50">
+                <ScanLine className="h-4 w-4 text-ink-500" /> Flipkart pickup sheet
+              </Link>
               <Link href="/documents" onClick={() => setMenu(null)} className="flex items-center gap-2.5 px-3 py-2 text-[13px] text-[#2b2b2b] hover:bg-ink-50">
                 <FolderOpen className="h-4 w-4 text-ink-500" /> Documents &amp; RO vault
               </Link>

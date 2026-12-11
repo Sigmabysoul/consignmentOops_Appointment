@@ -1,0 +1,208 @@
+/**
+ * Server side of the Flipkart pickup sheet page: the open Flipkart orders a user may update from
+ * the sheet, and applying one approved row. Shares the database with the main app.
+ */
+import { db } from "@/lib/db";
+import { channelScopeWhere, isJuniorLogistics, type PermissionHolder } from "@/lib/permissions";
+import { isFlipkartFbfOrFksb } from "@/lib/courier-defaults";
+import { APPOINTMENT_APP_VISIBILITY, isClosedOrder, isVisibleInAppointmentApp } from "@/lib/order-filters";
+import { canSeeOrder } from "@/lib/permissions";
+import { getActiveTripsMap, onLocalTripMessage } from "@/lib/local-trips";
+import { recordJuniorChanges, type ChangeInput } from "@/lib/change-approvals";
+import {
+  EKART_COURIER,
+  ekartChildLabels,
+  isEkartCourier,
+  isValidLr,
+  labelBoxCount,
+  type PickupSheetOrderSnapshot,
+} from "@/lib/flipkart-pickup-sheet";
+
+const ORDER_SELECT = {
+  id: true,
+  channel: true,
+  roPoNumber: true,
+  status: true,
+  courierStatus: true,
+  courierPartner: true,
+  trackingId: true,
+  boxCount: true,
+  customData: true,
+  isDeleted: true,
+  isArchived: true,
+  grnStatus: true,
+  createdAt: true,
+} as const;
+
+function labelCountOf(customData: unknown): number {
+  const b = (customData as any)?.shippingLabelBarcodes;
+  return Array.isArray(b) ? b.length : 0;
+}
+
+function snapshotOf(o: any): PickupSheetOrderSnapshot {
+  return {
+    id: o.id,
+    roPoNumber: o.roPoNumber,
+    channel: o.channel,
+    status: o.status ?? null,
+    courierPartner: o.courierPartner ?? null,
+    trackingId: o.trackingId ?? null,
+    boxCount: o.boxCount ?? null,
+    labelCount: labelCountOf(o.customData),
+  };
+}
+
+/**
+ * Open (not delivered / GRN / cancelled) Flipkart FBF / FKSB orders on the user's platforms, one per
+ * RO: a multi-product RO stored as several rows is represented by its first row, which carries the
+ * master AWB and box labels (as in the main app).
+ */
+export async function loadPickupSheetCandidates(user: PermissionHolder): Promise<PickupSheetOrderSnapshot[]> {
+  const rows = await db.consignmentOrder.findMany({
+    where: { AND: [...APPOINTMENT_APP_VISIBILITY, channelScopeWhere(user)] },
+    select: ORDER_SELECT,
+    orderBy: { createdAt: "asc" },
+  });
+  const seen = new Set<string>();
+  const out: PickupSheetOrderSnapshot[] = [];
+  for (const o of rows) {
+    if (!isFlipkartFbfOrFksb(o.channel) || isClosedOrder(o as any)) continue;
+    const key = `${o.channel}:${o.roPoNumber}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(snapshotOf(o));
+  }
+  return out;
+}
+
+export interface ApplyItem {
+  orderId: string;
+  lr: string;
+  sheetBoxes?: number | null;
+  /** What the approver saw: the row is refused if the order changed since. */
+  expectedCourier?: string | null;
+  expectedTrackingId?: string | null;
+}
+
+export type ApplyResult =
+  | { orderId: string; ok: true; order: PickupSheetOrderSnapshot; needsApproval: boolean }
+  | { orderId: string; ok: false; error: string; code?: string };
+
+type Actor = PermissionHolder & { id: string; name?: string | null; username: string; department?: string | null };
+
+/**
+ * Applies one approved row in a single transaction under a row lock: courier → Ekart on every live
+ * row of the RO, master AWB → LR and child labels (LR + 0001…) on the order, audit log per field.
+ * A junior logistics manager's change is also recorded for the senior's Approvals page.
+ */
+export async function applyPickupSheetItem(user: Actor, item: ApplyItem): Promise<ApplyResult> {
+  const lr = String(item.lr || "").trim();
+  const orderId = String(item.orderId || "");
+  if (!isValidLr(lr)) return { orderId, ok: false, error: "LR must be 8–14 digits", code: "BAD_LR" };
+
+  try {
+    return await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "ConsignmentOrder" WHERE id = ${orderId} FOR UPDATE`;
+      const existing = await tx.consignmentOrder.findUnique({ where: { id: orderId }, select: ORDER_SELECT });
+      if (!existing || !isVisibleInAppointmentApp(existing) || !canSeeOrder(user, existing.channel)) {
+        return { orderId, ok: false as const, error: "Order not found", code: "NOT_FOUND" };
+      }
+      if (!isFlipkartFbfOrFksb(existing.channel)) {
+        return { orderId, ok: false as const, error: "Not a Flipkart FBF / FKSB order", code: "NOT_FLIPKART" };
+      }
+      if (isClosedOrder(existing as any)) {
+        return { orderId, ok: false as const, error: "Order is delivered or closed", code: "CLOSED" };
+      }
+      const sameText = (a?: string | null, b?: string | null) => (a || "").trim() === (b || "").trim();
+      if (
+        (item.expectedCourier !== undefined && !sameText(item.expectedCourier, existing.courierPartner)) ||
+        (item.expectedTrackingId !== undefined && !sameText(item.expectedTrackingId, existing.trackingId))
+      ) {
+        return {
+          orderId,
+          ok: false as const,
+          error: "The order changed after you reviewed it: read the sheet again",
+          code: "STALE",
+        };
+      }
+
+      const courierChanges = !isEkartCourier(existing.courierPartner);
+      if (courierChanges) {
+        const trip = (await getActiveTripsMap([orderId], tx)).get(orderId);
+        if (trip) return { orderId, ok: false as const, error: onLocalTripMessage(trip.number), code: "ON_LOCAL_TRIP" };
+      }
+
+      const boxes = labelBoxCount({ boxCount: existing.boxCount ?? null }, item.sheetBoxes ?? null);
+      const labels = ekartChildLabels(lr, boxes);
+      const custom: Record<string, any> = { ...(((existing.customData as any) || {}) as Record<string, any>) };
+      const beforeLabels = labelCountOf(custom);
+      custom.shippingLabelBarcodes = labels;
+      custom.ekartDocket = lr;
+      // Labels of another scheme no longer apply once the order is on Ekart
+      delete custom.pickrrMaster;
+      delete custom.omFirstLabel;
+      delete custom.omLastLabel;
+
+      const now = new Date();
+      const data: Record<string, any> = { trackingId: lr, customData: custom, updatedAt: now };
+      if (courierChanges) data.courierPartner = EKART_COURIER;
+      const updated = await tx.consignmentOrder.update({ where: { id: orderId }, data, select: ORDER_SELECT });
+      if (courierChanges) {
+        // Every live row of the RO shows the same courier (the main app merges them)
+        await tx.consignmentOrder.updateMany({
+          where: {
+            id: { not: orderId },
+            channel: existing.channel,
+            roPoNumber: existing.roPoNumber,
+            NOT: [{ isDeleted: true }, { isArchived: true }],
+          },
+          data: { courierPartner: EKART_COURIER, updatedAt: now },
+        });
+      }
+
+      const audit: Array<{ field: string; oldVal: string; newVal: string }> = [];
+      if (courierChanges) audit.push({ field: "courierPartner", oldVal: existing.courierPartner || "(none)", newVal: EKART_COURIER });
+      if (!sameText(existing.trackingId, lr)) audit.push({ field: "trackingId", oldVal: existing.trackingId || "(none)", newVal: lr });
+      // Label values stay out of the log (they are the AWBs BoxTrace checks): count only
+      audit.push({ field: "shippingLabelBarcodes", oldVal: `${beforeLabels} label(s)`, newVal: `${labels.length} Ekart label(s) from LR` });
+      for (const a of audit) {
+        await tx.auditLog.create({
+          data: {
+            orderId,
+            userId: user.id,
+            userName: user.name || user.username,
+            userRole: null,
+            action: "UPDATE",
+            fieldChanged: a.field,
+            oldValue: a.oldVal,
+            newValue: a.newVal,
+            metadata: {
+              app: "Appointment Management",
+              source: "Flipkart pickup sheet",
+              channel: existing.channel,
+              roPoNumber: existing.roPoNumber,
+            },
+          },
+        });
+      }
+
+      // A junior's save shows "Needs approval" for the senior. Recorded as one action (not field
+      // changes): rejecting it can't roll the box labels back, so it is fixed by hand if needed.
+      const junior = isJuniorLogistics(user);
+      if (junior) {
+        const detail = audit
+          .filter((a) => a.field !== "shippingLabelBarcodes")
+          .map((a) => `${a.field === "courierPartner" ? "Courier" : "Master AWB"} ${a.oldVal} → ${a.newVal}`)
+          .concat(`${labels.length} Ekart box label(s)`)
+          .join(" · ");
+        const changes: ChangeInput[] = [{ kind: "ACTION", label: "Flipkart pickup sheet: Ekart LR saved", newValue: detail }];
+        await recordJuniorChanges(user, existing, changes, tx);
+      }
+
+      return { orderId, ok: true as const, order: snapshotOf(updated), needsApproval: junior };
+    });
+  } catch (err) {
+    console.error("[flipkart-pickup-sheet] apply failed:", err);
+    return { orderId, ok: false, error: "Could not save this row", code: "SERVER_ERROR" };
+  }
+}

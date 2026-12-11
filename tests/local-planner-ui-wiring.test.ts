@@ -8,11 +8,13 @@ import { NAV } from "../src/components/shell/nav-config";
 const read = (rel: string) => fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
 
 describe("Local planner navigation", () => {
-  test("the nav item sits right after Rate presets and opens /local-planner", () => {
-    const presets = NAV.findIndex((i) => i.key === "presets");
+  test("the nav item sits right after Documents & RO vault and opens /local-planner", () => {
+    // Rate presets moved out of the sidebar into the top bar's Quick actions menu
+    assert.equal(NAV.findIndex((i) => i.key === "presets"), -1);
+    const docs = NAV.findIndex((i) => i.key === "documents");
     const local = NAV.findIndex((i) => i.key === "local-planner");
-    assert.ok(presets >= 0);
-    assert.equal(local, presets + 1);
+    assert.ok(docs >= 0);
+    assert.equal(local, docs + 1);
     const item = NAV[local];
     assert.equal(item.target?.href, "/local-planner");
     assert.equal(item.label, "Local planner");

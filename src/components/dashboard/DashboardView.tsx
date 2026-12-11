@@ -239,8 +239,8 @@ export function DashboardView({ user, stats, pendingApprovals, onNavigate, onSel
                     <th className="pb-2 font-medium">Platform</th>
                     <th className="pb-2 text-right font-medium">Upcoming</th>
                     <th className="pb-2 text-right font-medium">Ready</th>
-                    <th className="pb-2 text-right font-medium">Appointment</th>
-                    <th className="hidden pb-2 pl-4 font-medium sm:table-cell">Share</th>
+                    <th className="pb-2 text-right font-medium">In-Transit</th>
+                    <th className="hidden pb-2 pl-4 font-medium sm:table-cell">Shares</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-line">
