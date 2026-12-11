@@ -80,6 +80,20 @@ export const isSeniorLogistics = (user: PermissionHolder | null | undefined) => 
 export const isJuniorLogistics = (user: PermissionHolder | null | undefined) =>
   hasGlobal(user, "logistics.junior") && !hasGlobal(user, "logistics.senior");
 
+/** Admin of the consignment app (manages users there). */
+export const isAppAdmin = (user: PermissionHolder | null | undefined) => Boolean(user && (user.globalPermissions || []).includes("users.manage"));
+
+/**
+ * Admins and the logistics team (senior or junior) work on every Flipkart order from the
+ * pickup sheet page, whatever platforms their desks cover; anyone else only on their own desks.
+ */
+export const hasPickupSheetAuthority = (user: PermissionHolder | null | undefined) =>
+  isAppAdmin(user) || hasGlobal(user, "logistics.senior") || hasGlobal(user, "logistics.junior");
+
+/** May the user open the Flipkart pickup sheet page? */
+export const canUsePickupSheet = (user: PermissionHolder | null | undefined) =>
+  hasPickupSheetAuthority(user) || canUseLogisticsApp(user);
+
 /** Prisma condition limiting orders to the platforms the user may work on in App 2. */
 export function channelScopeWhere(user: PermissionHolder | null | undefined): Prisma.ConsignmentOrderWhereInput {
   const codes = Array.from(new Set(channelsWith(user, "logistics.desk").flatMap((c) => getChannelAliases(c))));

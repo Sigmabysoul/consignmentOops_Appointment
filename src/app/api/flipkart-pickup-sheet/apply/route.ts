@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { canUseLogisticsApp } from "@/lib/permissions";
+import { canUsePickupSheet } from "@/lib/permissions";
 import { applyPickupSheetItem, type ApplyItem, type ApplyResult } from "@/lib/server/flipkart-pickup-sheet-orders";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ const MAX_ITEMS = 200;
 export async function POST(req: NextRequest) {
   const user = await getSessionUser(req);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!user.isLogisticsAuthorized || !canUseLogisticsApp(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!canUsePickupSheet(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const body = await req.json().catch(() => null);
   const items: ApplyItem[] = Array.isArray(body?.items) ? body.items : [];
   if (items.length === 0) return NextResponse.json({ error: "Nothing to save" }, { status: 400 });

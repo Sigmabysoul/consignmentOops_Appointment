@@ -4,7 +4,7 @@ import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { SessionUser } from "./types";
 import { getJwtSecretKey } from "./jwt-secret";
-import { canUseLogisticsApp } from "./permissions";
+import { canUseLogisticsApp, hasPickupSheetAuthority } from "./permissions";
 
 const COOKIE_NAME = "appointment_session";
 const FALLBACK_COOKIE_NAME = "consignment_session";
@@ -17,8 +17,13 @@ const getSecret = () => getJwtSecretKey();
  * roles, department names or username lists any more; access is granted in the consignment
  * app's Admin → Users screen.
  */
-export function isAllowedAppointmentUser(user: { permissions?: Array<{ channel: string; actions: string[] }> }): boolean {
-  return canUseLogisticsApp(user);
+export function isAllowedAppointmentUser(user: {
+  globalPermissions?: string[];
+  permissions?: Array<{ channel: string; actions: string[] }>;
+}): boolean {
+  // Admins and the senior / junior logistics team may sign in even without a desk (Flipkart
+  // pickup sheet page); their desks still show only the platforms they hold.
+  return canUseLogisticsApp(user) || hasPickupSheetAuthority(user);
 }
 
 export async function hashPassword(password: string): Promise<string> {

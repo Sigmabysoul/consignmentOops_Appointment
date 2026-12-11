@@ -5,6 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   buildPickupSheetProposals,
+  cidFromText,
+  mergePickupSheetReadings,
+  parsePickupSheetText,
   ekartChildLabels,
   matchPickupSheetCid,
   pickupSheetChanges,
@@ -13,6 +16,65 @@ import {
   type PickupSheetRow,
 } from "../src/lib/flipkart-pickup-sheet";
 import { NAV } from "../src/components/shell/nav-config";
+import { canUsePickupSheet, hasPickupSheetAuthority } from "../src/lib/permissions";
+import { isAllowedAppointmentUser } from "../src/lib/auth";
+
+// Lines as Tesseract reads the daily Flipkart/Ekart pickup sheet photo
+const OCR = `
+| 12/8/2026 MP_FBF THE BROTHERS &amp; CO. 700100 7005676085  fk_mp_205280772 1 30 10 2700
+| 12/8/2026 MP_FBF THE BROTHERS &amp; CO. 700100 7005673117 | femp 205280675 3 60 60 18000
+12/8/2026 MP_FBF THE BROTHERS Samp; CO. 700100 7005533585 @ fkmp 205234519 4 72 27.36 6480
+700100 7005663723  fx_mp 205271743 3 41 60 12300
+`;
+
+describe("Flipkart pickup sheet reading", () => {
+  it("pairs each LR with the CID after fk_mp_ and reads the box count", () => {
+    assert.deepEqual(parsePickupSheetText(OCR), [
+      { lr: "7005676085", cid: "205280772", boxes: 1 },
+      { lr: "7005673117", cid: "205280675", boxes: 3 },
+      { lr: "7005533585", cid: "205234519", boxes: 4 },
+      { lr: "7005663723", cid: "205271743", boxes: 3 },
+    ]);
+    assert.deepEqual(parsePickupSheetText("700100 7005676085 205280772 1"), []);
+  });
+
+  it("cuts fk_mp_ off the CID in any spelling", () => {
+    assert.equal(cidFromText("fk_mp_205280772"), "205280772");
+    assert.equal(cidFromText("FK-MP 205280772"), "205280772");
+  });
+
+  it("votes digits across OCR passes and reports the digits they disagree on", () => {
+    const rows = mergePickupSheetReadings([
+      { lr: "7005663729", cid: "205271749", boxes: 3 },
+      { lr: "7005663729", cid: "205271749", boxes: 3 },
+      { lr: "7005663723", cid: "205271743", boxes: 3 },
+      { lr: "7005667668", cid: "205271218", boxes: 1 },
+    ]);
+    assert.equal(rows.length, 2);
+    const row = rows.find((r) => r.cid === "205271749")!;
+    assert.equal(row.lr, "7005663729");
+    assert.deepEqual(row.uncertainLrDigits, [9]);
+    assert.deepEqual(row.uncertainCidDigits, [8]);
+  });
+});
+
+describe("Flipkart pickup sheet access", () => {
+  const desk = { permissions: [{ channel: "FLIPKART_FBF", actions: ["order.view", "logistics.desk"] }] };
+  it("admins and the senior / junior logistics team may use it (and sign in) without a desk", () => {
+    for (const perm of ["users.manage", "logistics.senior", "logistics.junior"]) {
+      const u = { globalPermissions: [perm], permissions: [] };
+      assert.ok(hasPickupSheetAuthority(u), perm);
+      assert.ok(canUsePickupSheet(u), perm);
+      assert.ok(isAllowedAppointmentUser(u), perm);
+    }
+  });
+  it("desk users may use it on their platforms; others may not", () => {
+    assert.ok(canUsePickupSheet(desk));
+    assert.equal(hasPickupSheetAuthority(desk), false);
+    assert.equal(canUsePickupSheet({ globalPermissions: ["print.documents"], permissions: [] }), false);
+    assert.equal(isAllowedAppointmentUser({ globalPermissions: [], permissions: [] }), false);
+  });
+});
 
 const order = (o: Partial<PickupSheetOrderSnapshot>): PickupSheetOrderSnapshot => ({
   id: "o1", roPoNumber: "205280772", channel: "FLIPKART_FBF", status: "Packed",

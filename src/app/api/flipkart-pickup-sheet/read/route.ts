@@ -1,57 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionToken, getSessionUser } from "@/lib/auth";
-import { canUseLogisticsApp } from "@/lib/permissions";
-import { consignmentAppUrl } from "@/lib/order-documents";
-import { buildPickupSheetProposals, type PickupSheetRow } from "@/lib/flipkart-pickup-sheet";
+import { getSessionUser } from "@/lib/auth";
+import { canUsePickupSheet } from "@/lib/permissions";
+import { buildPickupSheetProposals } from "@/lib/flipkart-pickup-sheet";
+import { parsePickupSheetImages } from "@/lib/server/flipkart-pickup-sheet-ocr";
 import { loadPickupSheetCandidates } from "@/lib/server/flipkart-pickup-sheet-orders";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
+const MAX_IMAGES = 10;
+const MAX_BYTES = 15 * 1024 * 1024;
+
 /**
  * POST /api/flipkart-pickup-sheet/read (multipart, `file` images): reads the Ekart pickup sheet
  * photo(s) and returns one proposal per row: the matched Flipkart order and what it holds now.
- * Changes nothing. The photo is read by the main app's OCR (same server tools), with the user's
- * own session.
+ * Changes nothing. The photo is read on this server (Tesseract + ImageMagick, see the Dockerfile).
+ * Open to admins, the senior / junior logistics team and logistics desk users.
  */
 export async function POST(req: NextRequest) {
   const user = await getSessionUser(req);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (!user.isLogisticsAuthorized || !canUseLogisticsApp(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  const token = getSessionToken(req);
-  if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-  const incoming = await req.formData();
-  const form = new FormData();
-  let count = 0;
-  for (const f of incoming.getAll("file")) {
-    if (typeof f === "object" && f !== null && "arrayBuffer" in f) {
-      form.append("file", f);
-      count++;
-    }
+  if (!canUsePickupSheet(user)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const form = await req.formData();
+  const files = form.getAll("file").filter((f): f is File => typeof f === "object" && f !== null && "arrayBuffer" in f);
+  if (files.length === 0) return NextResponse.json({ error: "Upload at least one pickup sheet photo" }, { status: 400 });
+  if (files.length > MAX_IMAGES) return NextResponse.json({ error: `Upload at most ${MAX_IMAGES} photos at once` }, { status: 400 });
+  for (const f of files) {
+    if (f.size > MAX_BYTES) return NextResponse.json({ error: `${f.name} is too large (max 15 MB)` }, { status: 413 });
+    if (f.type && !f.type.startsWith("image/")) return NextResponse.json({ error: `${f.name} is not an image` }, { status: 400 });
   }
-  if (count === 0) return NextResponse.json({ error: "Upload at least one pickup sheet photo" }, { status: 400 });
 
-  let rows: PickupSheetRow[];
+  let rows;
   try {
-    const res = await fetch(`${consignmentAppUrl()}/api/tracking/flipkart-pickup-sheet`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: form,
-      signal: AbortSignal.timeout(180_000),
-      cache: "no-store",
-    });
-    const data: any = await res.json().catch(() => null);
-    if (!res.ok || !data) {
-      return NextResponse.json(
-        { error: data?.error || `The main app could not read the photo (HTTP ${res.status})` },
-        { status: res.status >= 400 && res.status < 500 ? res.status : 502 }
-      );
-    }
-    rows = Array.isArray(data.rows) ? data.rows : [];
+    const buffers = await Promise.all(files.map(async (f) => Buffer.from(await f.arrayBuffer())));
+    rows = parsePickupSheetImages(buffers);
   } catch (err) {
-    console.error("[flipkart-pickup-sheet] main app OCR unreachable:", err);
-    return NextResponse.json({ error: "The main consignment app could not be reached to read the photo. Try again." }, { status: 502 });
+    console.error("[flipkart-pickup-sheet] OCR failed:", err);
+    return NextResponse.json({ error: "Could not read the photo. Try a clearer (enhanced) one." }, { status: 500 });
   }
 
   const candidates = await loadPickupSheetCandidates(user);

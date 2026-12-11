@@ -2,7 +2,8 @@
 # Optimized for Coolify & Ubuntu VPS Deployments
 
 FROM node:20-alpine AS base
-RUN apk add --no-cache libc6-compat openssl curl poppler-utils
+# tesseract + imagemagick read the Flipkart pickup sheet photo (Flipkart pickup sheet page)
+RUN apk add --no-cache libc6-compat openssl curl poppler-utils tesseract-ocr tesseract-ocr-data-eng imagemagick
 WORKDIR /app
 
 # Dependencies stage

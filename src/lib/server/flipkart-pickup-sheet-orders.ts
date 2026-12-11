@@ -3,7 +3,7 @@
  * the sheet, and applying one approved row. Shares the database with the main app.
  */
 import { db } from "@/lib/db";
-import { channelScopeWhere, isJuniorLogistics, type PermissionHolder } from "@/lib/permissions";
+import { channelScopeWhere, hasPickupSheetAuthority, isJuniorLogistics, type PermissionHolder } from "@/lib/permissions";
 import { isFlipkartFbfOrFksb } from "@/lib/courier-defaults";
 import { APPOINTMENT_APP_VISIBILITY, isClosedOrder, isVisibleInAppointmentApp } from "@/lib/order-filters";
 import { canSeeOrder } from "@/lib/permissions";
@@ -53,13 +53,14 @@ function snapshotOf(o: any): PickupSheetOrderSnapshot {
 }
 
 /**
- * Open (not delivered / GRN / cancelled) Flipkart FBF / FKSB orders on the user's platforms, one per
+ * Open (not delivered / GRN / cancelled) Flipkart FBF / FKSB orders the user may update (admins
+ * and the senior / junior logistics team: all of them; others: their own platforms), one per
  * RO: a multi-product RO stored as several rows is represented by its first row, which carries the
  * master AWB and box labels (as in the main app).
  */
 export async function loadPickupSheetCandidates(user: PermissionHolder): Promise<PickupSheetOrderSnapshot[]> {
   const rows = await db.consignmentOrder.findMany({
-    where: { AND: [...APPOINTMENT_APP_VISIBILITY, channelScopeWhere(user)] },
+    where: { AND: [...APPOINTMENT_APP_VISIBILITY, ...(hasPickupSheetAuthority(user) ? [] : [channelScopeWhere(user)])] },
     select: ORDER_SELECT,
     orderBy: { createdAt: "asc" },
   });
@@ -104,7 +105,7 @@ export async function applyPickupSheetItem(user: Actor, item: ApplyItem): Promis
     return await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "ConsignmentOrder" WHERE id = ${orderId} FOR UPDATE`;
       const existing = await tx.consignmentOrder.findUnique({ where: { id: orderId }, select: ORDER_SELECT });
-      if (!existing || !isVisibleInAppointmentApp(existing) || !canSeeOrder(user, existing.channel)) {
+      if (!existing || !isVisibleInAppointmentApp(existing) || !(hasPickupSheetAuthority(user) || canSeeOrder(user, existing.channel))) {
         return { orderId, ok: false as const, error: "Order not found", code: "NOT_FOUND" };
       }
       if (!isFlipkartFbfOrFksb(existing.channel)) {
