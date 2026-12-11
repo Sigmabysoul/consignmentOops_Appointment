@@ -2,7 +2,8 @@
 
 /**
  * Flipkart pickup sheet: upload the photo Ekart sends each day (… LR … fk_mp_<CID> … boxes …).
- * Every row is matched to its Flipkart order by CID and shown with ALL the changes saving it makes
+ * Every row is matched to its Flipkart order by the full CID (= RO / PO number, never altered or
+ * guessed; a CID not in the app is shown as such) and shown with ALL the changes saving it makes
  * (courier → Ekart, master AWB → LR, child box labels → LR + 0001…), replacing whatever the order
  * held before. Nothing is saved until a person approves: all at once, the ticked rows, or one by one;
  * a row can also be rejected (left unchanged).
@@ -148,6 +149,7 @@ export default function FlipkartPickupSheetPage() {
         body: JSON.stringify({
           items: list.map((r) => ({
             orderId: r.order!.id,
+            cid: r.cid,
             lr: r.lrInput.trim(),
             sheetBoxes: r.sheetBoxes,
             expectedCourier: r.seen?.courierPartner ?? null,
@@ -338,15 +340,17 @@ export default function FlipkartPickupSheetPage() {
                           <Digits value={r.cid} uncertain={r.uncertainCidDigits} />
                         </div>
                         <div className="text-[12px]">
-                          <div className="text-[10px] uppercase tracking-wide text-[#a3a3a3]">Order</div>
+                          <div className="text-[10px] uppercase tracking-wide text-[#a3a3a3]">Order in app</div>
                           {r.order ? (
-                            <span className="flex items-center gap-1.5">
-                              <span className="ui-mono font-semibold">{r.order.roPoNumber}</span>
+                            <span className="flex items-center gap-1.5" title="Matched on the full CID (= RO / PO number)">
+                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                               <ChannelBadge channel={r.order.channel} size="sm" />
                               {r.order.status && <span className="text-[11px] text-[#737373]">{r.order.status}</span>}
                             </span>
+                          ) : r.uncertainCidDigits.length > 0 ? (
+                            <span className="font-semibold text-amber-700">CID unclear</span>
                           ) : (
-                            <span className="text-[#a3a3a3]">—</span>
+                            <span className="font-semibold text-rose-700">Not found</span>
                           )}
                         </div>
                         <div className="text-[12px]">

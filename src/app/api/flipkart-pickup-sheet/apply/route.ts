@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const MAX_ITEMS = 200;
 
 /**
- * POST /api/flipkart-pickup-sheet/apply  { items: [{ orderId, lr, sheetBoxes?, expectedCourier?, expectedTrackingId? }] }
+ * POST /api/flipkart-pickup-sheet/apply  { items: [{ orderId, cid, lr, sheetBoxes?, expectedCourier?, expectedTrackingId? }] }
  * Saves the rows a person approved on the Flipkart pickup sheet page: courier → Ekart, master
  * AWB → LR and the Ekart child box labels, whatever the order held before. Each row is its own
  * transaction; the result says which were saved and why the others were not.

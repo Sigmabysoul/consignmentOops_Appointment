@@ -30,7 +30,11 @@ export interface PickupSheetRow {
   uncertainCidDigits: number[];
 }
 
-export type PickupSheetMatchKind = "exact" | "fuzzy" | "none" | "ambiguous";
+/**
+ * CID (Flipkart) = RO (Blinkit) = PO: the order's roPoNumber. It is matched in full and exactly,
+ * never altered or guessed: a wrong match would put another order's LR and labels on this one.
+ */
+export type PickupSheetMatchKind = "exact" | "none" | "ambiguous";
 
 /** What the page may know about the matched order. Box labels are never sent: only their count. */
 export interface PickupSheetOrderSnapshot {
@@ -195,29 +199,19 @@ export function mergePickupSheetReadings(readings: PickupSheetReading[]): Pickup
 }
 
 /**
- * The order for a CID read off the sheet. Exact first (digits of the RO/PO number); otherwise the
- * one order whose CID is within 2 digits (OCR noise), flagged "fuzzy" for review.
+ * The order whose CID / RO / PO number is exactly the CID read off the sheet (full value, no
+ * near matches, nothing stripped from the order's number).
  */
 export function matchPickupSheetCid<O extends { roPoNumber?: string | null }>(
   cid: string,
   orders: O[]
 ): { kind: PickupSheetMatchKind; order: O | null } {
-  const want = cidFromText(cid);
-  if (!want) return { kind: "none", order: null };
-  const exact = orders.filter((o) => cidFromText(o.roPoNumber) === want);
+  const want = String(cid || "").trim();
+  if (!/^\d+$/.test(want)) return { kind: "none", order: null };
+  const exact = orders.filter((o) => String(o.roPoNumber || "").trim() === want);
   if (exact.length === 1) return { kind: "exact", order: exact[0] };
   if (exact.length > 1) return { kind: "ambiguous", order: null };
-  let best: O[] = [];
-  let bestD = 3;
-  for (const o of orders) {
-    const d = hamming(cidFromText(o.roPoNumber), want);
-    if (d < bestD) {
-      bestD = d;
-      best = [o];
-    } else if (d === bestD) best.push(o);
-  }
-  if (best.length === 1) return { kind: "fuzzy", order: best[0] };
-  return { kind: best.length > 1 ? "ambiguous" : "none", order: null };
+  return { kind: "none", order: null };
 }
 
 /** Boxes the child labels are made for: the order's count, else the sheet's, else 1. */
@@ -255,9 +249,7 @@ export function pickupSheetChanges(order: PickupSheetOrderSnapshot, lr: string, 
 export function pickupSheetWarnings(p: PickupSheetProposal, lr: string): string[] {
   const out: string[] = [];
   if (!p.order) return out;
-  if (p.match === "fuzzy") out.push(`CID only nearly matches RO ${p.order.roPoNumber}: check it is the same order`);
   if (lr === p.lr && p.uncertainLrDigits.length > 0) out.push("Some LR digits were hard to read: compare with the photo");
-  if (p.uncertainCidDigits.length > 0) out.push("Some CID digits were hard to read");
   if (p.sheetBoxes && p.order.boxCount && p.sheetBoxes !== p.order.boxCount) {
     out.push(`Sheet says ${p.sheetBoxes} box${p.sheetBoxes === 1 ? "" : "es"}, order has ${p.order.boxCount}`);
   }
@@ -269,16 +261,25 @@ export function pickupSheetWarnings(p: PickupSheetProposal, lr: string): string[
 }
 
 /**
- * One proposal per sheet row. A row is blocked when no single order matches, or when a second row
- * matches an order already claimed by an earlier row (the first reading keeps it).
+ * One proposal per sheet row. A row is blocked when:
+ * - the CID was not read clearly (OCR passes disagreed on a digit): it is never guessed;
+ * - no order has exactly this CID: "This order doesn't exist in the app", or, when it exists but
+ *   is not an open Flipkart order the user may update, why (`elsewhere`: CID → reason);
+ * - a second row matches an order already claimed by an earlier row.
  */
-export function buildPickupSheetProposals(rows: PickupSheetRow[], orders: PickupSheetOrderSnapshot[]): PickupSheetProposal[] {
+export function buildPickupSheetProposals(
+  rows: PickupSheetRow[],
+  orders: PickupSheetOrderSnapshot[],
+  elsewhere: Map<string, string> = new Map()
+): PickupSheetProposal[] {
   const claimed = new Map<string, string>();
   return rows.map((row, i) => {
-    const { kind, order } = matchPickupSheetCid(row.cid, orders);
+    const cidUnclear = (row.uncertainCidDigits || []).length > 0;
+    const { kind, order } = cidUnclear ? { kind: "none" as const, order: null } : matchPickupSheetCid(row.cid, orders);
     let blocked: string | null = null;
-    if (kind === "none") blocked = "No open Flipkart order with this CID";
-    else if (kind === "ambiguous") blocked = "More than one order matches this CID";
+    if (cidUnclear) blocked = "CID not clear in the photo: enhance the photo and read it again (a CID is never guessed)";
+    else if (kind === "none") blocked = elsewhere.get(row.cid.trim()) || "This order doesn't exist in the app";
+    else if (kind === "ambiguous") blocked = "More than one order has this CID";
     else if (!isValidLr(row.lr)) blocked = "LR could not be read (8–14 digits)";
     if (order && !blocked) {
       const prior = claimed.get(order.id);

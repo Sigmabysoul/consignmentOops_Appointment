@@ -86,11 +86,30 @@ const row = (r: Partial<PickupSheetRow>): PickupSheetRow => ({
 });
 
 describe("Flipkart pickup sheet approvals", () => {
-  it("matches CIDs exactly, else a single near miss as fuzzy", () => {
-    const orders = [{ roPoNumber: "205271749" }, { roPoNumber: "fk_mp_205280772" }, { roPoNumber: "205272212" }];
+  it("matches only the full, exact CID (= RO / PO): no near misses, nothing stripped", () => {
+    const orders = [{ roPoNumber: "205271749" }, { roPoNumber: "205280772" }, { roPoNumber: "fk_mp_205272212" }];
     assert.deepEqual(matchPickupSheetCid("205280772", orders), { kind: "exact", order: orders[1] });
-    assert.deepEqual(matchPickupSheetCid("205271743", orders), { kind: "fuzzy", order: orders[0] });
+    assert.equal(matchPickupSheetCid("205271743", orders).kind, "none"); // one digit off: never matched
+    assert.equal(matchPickupSheetCid("20527174", orders).kind, "none"); // clipped: never matched
+    assert.equal(matchPickupSheetCid("205272212", orders).kind, "none"); // order number is not altered
     assert.equal(matchPickupSheetCid("999999999", orders).kind, "none");
+  });
+
+  it("a CID not in the app says so; one that exists elsewhere says why", () => {
+    const ps = buildPickupSheetProposals(
+      [row({ cid: "111111111" }), row({ cid: "222222222", lr: "7005676999" })],
+      [order({})],
+      new Map([["222222222", "Exists in the app but is already delivered / closed"]])
+    );
+    assert.equal(ps[0].blocked, "This order doesn't exist in the app");
+    assert.equal(ps[0].order, null);
+    assert.equal(ps[1].blocked, "Exists in the app but is already delivered / closed");
+  });
+
+  it("a CID the photo didn't show clearly is blocked, never guessed", () => {
+    const [p] = buildPickupSheetProposals([row({ uncertainCidDigits: [8] })], [order({})]);
+    assert.equal(p.order, null);
+    assert.match(p.blocked || "", /CID not clear/);
   });
 
   it("overwrites any courier and LR: every change is listed", () => {
@@ -122,7 +141,7 @@ describe("Flipkart pickup sheet approvals", () => {
     );
     assert.equal(ps[0].blocked, null);
     assert.match(ps[1].blocked || "", /Same order as CID 205280772/);
-    assert.match(ps[2].blocked || "", /No open Flipkart order/);
+    assert.equal(ps[2].blocked, "This order doesn't exist in the app");
     assert.match(ps[3].blocked || "", /LR could not be read/);
   });
 

@@ -3,7 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { canUsePickupSheet } from "@/lib/permissions";
 import { buildPickupSheetProposals } from "@/lib/flipkart-pickup-sheet";
 import { parsePickupSheetImages } from "@/lib/server/flipkart-pickup-sheet-ocr";
-import { loadPickupSheetCandidates } from "@/lib/server/flipkart-pickup-sheet-orders";
+import { explainMissingCids, loadPickupSheetCandidates } from "@/lib/server/flipkart-pickup-sheet-orders";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -40,5 +40,9 @@ export async function POST(req: NextRequest) {
   }
 
   const candidates = await loadPickupSheetCandidates(user);
-  return NextResponse.json({ proposals: buildPickupSheetProposals(rows, candidates) });
+  // CIDs are matched in full; for the ones with no open order here, say whether they exist at all
+  const open = new Set(candidates.map((c) => c.roPoNumber.trim()));
+  const missing = rows.map((r) => r.cid).filter((cid) => !open.has(cid.trim()));
+  const elsewhere = await explainMissingCids(user, missing);
+  return NextResponse.json({ proposals: buildPickupSheetProposals(rows, candidates, elsewhere) });
 }

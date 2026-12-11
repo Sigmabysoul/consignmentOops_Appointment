@@ -76,8 +76,38 @@ export async function loadPickupSheetCandidates(user: PermissionHolder): Promise
   return out;
 }
 
+/**
+ * For CIDs with no open Flipkart order the user may update: why, when an order with exactly that
+ * CID / RO / PO number does exist (closed, cancelled, another platform, not the user's platform).
+ * CIDs missing from this map don't exist in the app at all.
+ */
+export async function explainMissingCids(user: PermissionHolder, cids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const want = Array.from(new Set(cids.map((c) => String(c || "").trim()).filter((c) => /^\d+$/.test(c))));
+  if (!want.length) return out;
+  const rows = await db.consignmentOrder.findMany({
+    where: { roPoNumber: { in: want }, NOT: { isDeleted: true } },
+    select: ORDER_SELECT,
+    orderBy: { createdAt: "desc" },
+  });
+  const authority = hasPickupSheetAuthority(user);
+  for (const o of rows) {
+    if (out.has(o.roPoNumber)) continue;
+    let reason: string;
+    if (!isFlipkartFbfOrFksb(o.channel)) reason = `Exists in the app as a ${o.channel} order, not Flipkart`;
+    else if (!isVisibleInAppointmentApp(o)) reason = `Exists in the app but is ${o.isArchived ? "archived" : o.status || "not active"}`;
+    else if (isClosedOrder(o as any)) reason = "Exists in the app but is already delivered / closed";
+    else if (!authority && !canSeeOrder(user, o.channel)) reason = "Exists in the app on a platform you don't have";
+    else continue;
+    out.set(o.roPoNumber, reason);
+  }
+  return out;
+}
+
 export interface ApplyItem {
   orderId: string;
+  /** The CID read off the sheet: must be exactly the order's CID / RO / PO number. */
+  cid: string;
   lr: string;
   sheetBoxes?: number | null;
   /** What the approver saw: the row is refused if the order changed since. */
@@ -107,6 +137,10 @@ export async function applyPickupSheetItem(user: Actor, item: ApplyItem): Promis
       const existing = await tx.consignmentOrder.findUnique({ where: { id: orderId }, select: ORDER_SELECT });
       if (!existing || !isVisibleInAppointmentApp(existing) || !(hasPickupSheetAuthority(user) || canSeeOrder(user, existing.channel))) {
         return { orderId, ok: false as const, error: "Order not found", code: "NOT_FOUND" };
+      }
+      // CID / RO / PO is matched in full and never altered: refuse anything but an exact match
+      if (String(existing.roPoNumber || "").trim() !== String(item.cid || "").trim()) {
+        return { orderId, ok: false as const, error: `CID ${item.cid} is not this order's number (${existing.roPoNumber})`, code: "CID_MISMATCH" };
       }
       if (!isFlipkartFbfOrFksb(existing.channel)) {
         return { orderId, ok: false as const, error: "Not a Flipkart FBF / FKSB order", code: "NOT_FLIPKART" };
