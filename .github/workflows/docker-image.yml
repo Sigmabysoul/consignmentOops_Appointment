@@ -3,7 +3,8 @@ name: Docker Image CI
 # GitHub builds the image (the VPS never builds) and pushes it to GHCR:
 #   ghcr.io/sigmabysoul/consignmentoops_appointment:latest  and  :<short commit>
 # Dokploy pulls :latest. Pull requests only check that the image builds.
-# Optional auto-redeploy: add repo secrets DOKPLOY_URL, DOKPLOY_API_KEY, DOKPLOY_APP_ID.
+# Auto-redeploy: repo secret DOKPLOY_WEBHOOK_URL (Dokploy → the app → Deployments → Webhook URL),
+# or DOKPLOY_URL + DOKPLOY_API_KEY + DOKPLOY_APP_ID (Dokploy API).
 
 on:
   push:
@@ -25,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       IMAGE: ghcr.io/sigmabysoul/consignmentoops_appointment
+      DOKPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_WEBHOOK_URL }}
       DOKPLOY_URL: ${{ secrets.DOKPLOY_URL }}
       DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
       DOKPLOY_APP_ID: ${{ secrets.DOKPLOY_APP_ID }}
@@ -62,9 +64,17 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Tell Dokploy to redeploy
-        if: github.event_name != 'pull_request' && env.DOKPLOY_URL != '' && env.DOKPLOY_API_KEY != '' && env.DOKPLOY_APP_ID != ''
+        if: github.event_name != 'pull_request' && (env.DOKPLOY_WEBHOOK_URL != '' || (env.DOKPLOY_URL != '' && env.DOKPLOY_API_KEY != '' && env.DOKPLOY_APP_ID != ''))
         run: |
-          curl -fsS -X POST "${DOKPLOY_URL%/}/api/application.deploy" \
-            -H "x-api-key: $DOKPLOY_API_KEY" \
-            -H "Content-Type: application/json" \
-            -d "{\"applicationId\":\"$DOKPLOY_APP_ID\"}"
+          if [ -n "$DOKPLOY_WEBHOOK_URL" ]; then
+            # Docker-registry style body: Dokploy checks the pushed tag against the app's tag (:latest)
+            curl -fsS -X POST "$DOKPLOY_WEBHOOK_URL" \
+              -H "Content-Type: application/json" \
+              -d '{"push_data":{"tag":"latest"},"repository":{"repo_name":"'"$IMAGE"'"}}'
+          else
+            curl -fsS -X POST "${DOKPLOY_URL%/}/api/application.deploy" \
+              -H "x-api-key: $DOKPLOY_API_KEY" \
+              -H "Content-Type: application/json" \
+              -d "{\"applicationId\":\"$DOKPLOY_APP_ID\"}"
+          fi
+          echo "Dokploy is redeploying $IMAGE:latest"

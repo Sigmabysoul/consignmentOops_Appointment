@@ -10,9 +10,10 @@ Image: `ghcr.io/sigmabysoul/consignmentoops_appointment` (tags: `latest` and the
 
 Every push to `main` runs `.github/workflows/docker-image.yml` (GitHub → Actions): GitHub builds the
 image on its own machines and pushes `ghcr.io/sigmabysoul/consignmentoops_appointment:latest` and `:<short commit>`.
-Just `git push`, wait for the green tick in Actions, then press **Deploy** in Dokploy. To have it
-redeploy by itself, add repo secrets (Settings → Secrets and variables → Actions):
-`DOKPLOY_URL`, `DOKPLOY_API_KEY`, `DOKPLOY_APP_ID`.
+Just `git push`: GitHub builds, then tells Dokploy to redeploy. For that, the repo needs one secret,
+`DOKPLOY_WEBHOOK_URL` = Dokploy → the app → **Deployments** → Webhook URL
+(GitHub → Settings → Secrets and variables → Actions, or `gh secret set DOKPLOY_WEBHOOK_URL`).
+Without it, press **Deploy** in Dokploy after the green tick in Actions.
 
 `./scripts/ship.sh` below does the same from the laptop, for when you want to deploy without pushing.
 
