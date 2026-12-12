@@ -1,0 +1,21 @@
+# Keep the build context small and secret-free: deps and the Next build are made inside the image
+.git
+.github
+.next
+node_modules
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+.env
+.env.*
+!.env.example
+.ship.env
+
+*.tsbuildinfo
+coverage
+tests
+docs
+plan.md
+plan-v3.md
+.DS_Store

@@ -29,3 +29,6 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# Laptop deploy settings (Dokploy API key)
+.ship.env
