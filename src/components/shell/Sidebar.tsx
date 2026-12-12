@@ -12,7 +12,6 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  Boxes,
   Calculator,
   CalendarCheck2,
   ChevronLeft,
@@ -27,6 +26,7 @@ import {
   Truck,
   X,
 } from "lucide-react";
+import { LogoMark } from "./LogoMark";
 import { findParent, targetHref, type NavItem, type NavTarget, type ShellCounts } from "./nav-config";
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
@@ -173,7 +173,12 @@ export function Sidebar({ items, activeKey, counts, pinned, onTogglePinned, mobi
             waiting > 0 && <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-brand-500 ring-2 ring-[#1f222e]" />
           )}
         </button>
-        {open && <div className="space-y-0.5 pb-1">{item.children!.map((c) => renderLeaf(c, 1))}</div>}
+        {open && (
+          <div className="space-y-0.5 pb-1">
+            {/* Dynamic tabs: a page with 0 orders is hidden (unless it is the one open now) */}
+            {item.children!.filter((c) => c.key === activeKey || countOf(c) !== 0).map((c) => renderLeaf(c, 1))}
+          </div>
+        )}
       </div>
     );
   };
@@ -198,9 +203,7 @@ export function Sidebar({ items, activeKey, counts, pinned, onTogglePinned, mobi
         {/* Brand */}
         <div className="flex h-[60px] shrink-0 items-center gap-2.5 px-3">
           <Link href="/" className="flex min-w-0 items-center gap-2.5" onClick={(e) => go(e, { view: "dashboard" })}>
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-500 text-white">
-              <Boxes className="h-5 w-5" />
-            </span>
+            <LogoMark className="h-9 w-9 shrink-0" />
             <span className={`min-w-0 leading-tight transition-opacity ${expanded ? "opacity-100" : "w-0 opacity-0"}`}>
               <span className="block truncate text-[15px] font-black tracking-tight">Logistics WorkHub</span>
               <span className="block truncate text-[10px] font-semibold uppercase tracking-[0.14em] text-white/50">Dispatch desk</span>

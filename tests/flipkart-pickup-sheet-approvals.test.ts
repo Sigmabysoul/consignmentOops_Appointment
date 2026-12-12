@@ -12,6 +12,7 @@ import {
   matchPickupSheetCid,
   pickupSheetChanges,
   pickupSheetWarnings,
+  guessStillHolds,
   type PickupSheetOrderSnapshot,
   type PickupSheetRow,
 } from "../src/lib/flipkart-pickup-sheet";
@@ -28,12 +29,15 @@ const OCR = `
 `;
 
 describe("Flipkart pickup sheet reading", () => {
-  it("pairs each LR with the CID after fk_mp_ and reads the box count", () => {
+  it("pairs each LR with the CID after fk_mp_ and reads the box count and units (not the weight)", () => {
     assert.deepEqual(parsePickupSheetText(OCR), [
-      { lr: "7005676085", cid: "205280772", boxes: 1 },
-      { lr: "7005673117", cid: "205280675", boxes: 3 },
-      { lr: "7005533585", cid: "205234519", boxes: 4 },
-      { lr: "7005663723", cid: "205271743", boxes: 3 },
+      { lr: "7005676085", cid: "205280772", boxes: 1, units: 30 },
+      { lr: "7005673117", cid: "205280675", boxes: 3, units: 60 },
+      { lr: "7005533585", cid: "205234519", boxes: 4, units: 72 },
+      { lr: "7005663723", cid: "205271743", boxes: 3, units: 41 },
+    ]);
+    assert.deepEqual(parsePickupSheetText("700100 7005723129 fk_mp_205093791 1 15 20 4500"), [
+      { lr: "7005723129", cid: "205093791", boxes: 1, units: 15 },
     ]);
     assert.deepEqual(parsePickupSheetText("700100 7005676085 205280772 1"), []);
   });
@@ -45,16 +49,17 @@ describe("Flipkart pickup sheet reading", () => {
 
   it("votes digits across OCR passes and reports the digits they disagree on", () => {
     const rows = mergePickupSheetReadings([
-      { lr: "7005663729", cid: "205271749", boxes: 3 },
-      { lr: "7005663729", cid: "205271749", boxes: 3 },
-      { lr: "7005663723", cid: "205271743", boxes: 3 },
-      { lr: "7005667668", cid: "205271218", boxes: 1 },
+      { lr: "7005663729", cid: "205271749", boxes: 3, units: 41 },
+      { lr: "7005663729", cid: "205271749", boxes: 3, units: 41 },
+      { lr: "7005663723", cid: "205271743", boxes: 3, units: null },
+      { lr: "7005667668", cid: "205271218", boxes: 1, units: 10 },
     ]);
     assert.equal(rows.length, 2);
     const row = rows.find((r) => r.cid === "205271749")!;
     assert.equal(row.lr, "7005663729");
     assert.deepEqual(row.uncertainLrDigits, [9]);
     assert.deepEqual(row.uncertainCidDigits, [8]);
+    assert.equal(row.units, 41);
   });
 });
 
@@ -78,10 +83,10 @@ describe("Flipkart pickup sheet access", () => {
 
 const order = (o: Partial<PickupSheetOrderSnapshot>): PickupSheetOrderSnapshot => ({
   id: "o1", roPoNumber: "205280772", channel: "FLIPKART_FBF", status: "Packed",
-  courierPartner: null, trackingId: null, boxCount: 3, labelCount: 0, ...o,
+  courierPartner: null, trackingId: null, boxCount: 3, labelCount: 0, totalBoxes: 3, totalUnits: 36, ...o,
 });
 const row = (r: Partial<PickupSheetRow>): PickupSheetRow => ({
-  cid: "205280772", lr: "7005676085", boxes: 3, readings: 4, lrAgreement: 4,
+  cid: "205280772", lr: "7005676085", boxes: 3, units: 36, readings: 4, lrAgreement: 4,
   uncertainLrDigits: [], uncertainCidDigits: [], ...r,
 });
 
@@ -106,10 +111,50 @@ describe("Flipkart pickup sheet approvals", () => {
     assert.equal(ps[1].blocked, "Exists in the app but is already delivered / closed");
   });
 
-  it("a CID the photo didn't show clearly is blocked, never guessed", () => {
-    const [p] = buildPickupSheetProposals([row({ uncertainCidDigits: [8] })], [order({})]);
-    assert.equal(p.order, null);
-    assert.match(p.blocked || "", /CID not clear/);
+  it("an unclear CID is guessed only when one near order has the sheet's boxes AND units", () => {
+    // 205280772 read as 205280778 (last digit unclear): boxes 3 + units 36 confirm the order
+    const [p] = buildPickupSheetProposals([row({ cid: "205280778", uncertainCidDigits: [8] })], [order({})]);
+    assert.equal(p.match, "guessed");
+    assert.equal(p.order?.roPoNumber, "205280772");
+    assert.equal(p.blocked, null);
+    assert.match(pickupSheetWarnings(p, p.lr).join(" | "), /CID guessed: the photo reads 205280778, the order is 205280772/);
+    // Units differ: not confirmed
+    const [q] = buildPickupSheetProposals([row({ cid: "205280778", units: 30, uncertainCidDigits: [8] })], [order({})]);
+    assert.equal(q.order, null);
+    assert.match(q.blocked || "", /CID not clear/);
+    // Boxes / units not read: never guessed
+    const [r] = buildPickupSheetProposals([row({ cid: "205280778", units: null, uncertainCidDigits: [8] })], [order({})]);
+    assert.equal(r.order, null);
+    // Even the voted value itself needs the totals to agree when the CID was unclear
+    const [s] = buildPickupSheetProposals([row({ boxes: 4, uncertainCidDigits: [8] })], [order({})]);
+    assert.equal(s.order, null);
+  });
+
+  it("a CID not in the app may be guessed, never one that exists elsewhere, never two candidates", () => {
+    const [p] = buildPickupSheetProposals([row({ cid: "205280773" })], [order({})]);
+    assert.equal(p.match, "guessed");
+    const [far] = buildPickupSheetProposals([row({ cid: "205281113" })], [order({})]); // 3 digits off
+    assert.equal(far.blocked, "This order doesn't exist in the app");
+    const [closed] = buildPickupSheetProposals([row({ cid: "205280773" })], [order({})], new Map([["205280773", "Exists in the app but is already delivered / closed"]]));
+    assert.equal(closed.order, null);
+    const [two] = buildPickupSheetProposals([row({ cid: "205280773" })], [order({}), order({ id: "o2", roPoNumber: "205280774" })]);
+    assert.equal(two.order, null);
+    assert.match(two.blocked || "", /Several orders near this CID/);
+  });
+
+  it("never guesses an order another row names exactly", () => {
+    const ps = buildPickupSheetProposals([row({ cid: "205280773", lr: "7005676999" }), row({})], [order({})]);
+    assert.equal(ps[1].match, "exact");
+    assert.equal(ps[0].order, null);
+    assert.equal(ps[0].blocked, "This order doesn't exist in the app");
+  });
+
+  it("re-checks a guess on save", () => {
+    const o = { roPoNumber: "205280772", totalBoxes: 3, totalUnits: 36 };
+    assert.ok(guessStillHolds("205280778", 3, 36, o));
+    assert.equal(guessStillHolds("205280778", 3, 35, o), false);
+    assert.equal(guessStillHolds("205281118", 3, 36, o), false);
+    assert.equal(guessStillHolds("205280778", null, 36, o), false);
   });
 
   it("overwrites any courier and LR: every change is listed", () => {
@@ -127,7 +172,7 @@ describe("Flipkart pickup sheet approvals", () => {
   });
 
   it("warns before replacing saved data and on box mismatches", () => {
-    const [p] = buildPickupSheetProposals([row({ boxes: 4 })], [order({ courierPartner: "Delhivery One", trackingId: "1111111111" })]);
+    const [p] = buildPickupSheetProposals([row({ boxes: 4 })], [order({ totalBoxes: null, courierPartner: "Delhivery One", trackingId: "1111111111" })]);
     const w = pickupSheetWarnings(p, p.lr).join(" | ");
     assert.match(w, /Replaces the saved master AWB 1111111111/);
     assert.match(w, /Replaces the courier Delhivery One/);
@@ -136,7 +181,7 @@ describe("Flipkart pickup sheet approvals", () => {
 
   it("blocks unmatched CIDs, unreadable LRs and a second row for the same order", () => {
     const ps = buildPickupSheetProposals(
-      [row({}), row({ cid: "205280772", lr: "7005676999" }), row({ cid: "111111111" }), row({ cid: "205271749", lr: "12" })],
+      [row({}), row({ cid: "205280772", lr: "7005676999" }), row({ cid: "111111111" }), row({ cid: "205271749", lr: "12", units: 99 })],
       [order({}), order({ id: "o2", roPoNumber: "205271749" })]
     );
     assert.equal(ps[0].blocked, null);

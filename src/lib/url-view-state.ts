@@ -9,12 +9,13 @@
  * Pure helpers only (no React, no window) so they can be unit tested.
  */
 import type { ActiveView, AppointmentSubview, QuickDatePreset } from "@/lib/types";
+import { isCustomSubview } from "@/lib/appointment-status";
 
 export const URL_VIEWS: readonly ActiveView[] = ["dashboard", "upcoming", "booking", "appointment", "kanban", "timeline"];
 /** The screen "/" opens on (the panel's home page). */
 export const DEFAULT_VIEW: ActiveView = "dashboard";
 export const URL_DATES: readonly QuickDatePreset[] = ["all", "yesterday", "today", "tomorrow", "this_week", "overdue", "unplanned", "ro_expired"];
-export const URL_APPT_VIEWS: readonly AppointmentSubview[] = ["no_slip", "booked", "pod_pending", "undelivered", "rto"];
+export const URL_APPT_VIEWS: readonly AppointmentSubview[] = ["no_slip", "booked", "pod_pending", "undelivered", "rto", "delivered"];
 
 export interface UrlViewState {
   view?: ActiveView;
@@ -40,7 +41,7 @@ export function parseUrlViewState(search: string | URLSearchParams | null | unde
   const date = (params.get("date") || "").trim().toLowerCase();
   if ((URL_DATES as readonly string[]).includes(date)) state.date = date as QuickDatePreset;
   const appt = (params.get("appt") || "").trim().toLowerCase();
-  if ((URL_APPT_VIEWS as readonly string[]).includes(appt)) state.appt = appt as AppointmentSubview;
+  if ((URL_APPT_VIEWS as readonly string[]).includes(appt) || isCustomSubview(appt)) state.appt = appt as AppointmentSubview;
   const order = (params.get("order") || "").trim();
   if (ORDER_RE.test(order)) state.order = order;
   return state;

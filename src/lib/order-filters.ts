@@ -192,6 +192,15 @@ export const APPOINTMENT_POD_PENDING_CONDITION: Prisma.ConsignmentOrderWhereInpu
 const NOT_POD_PENDING: Prisma.ConsignmentOrderWhereInput = {
   AND: [{ OR: [{ status: null }, { status: { notIn: POD_PENDING_STATUSES } }] }, NOT_DELIVERY_EXCEPTION],
 };
+/** On its way: not POD pending, not Undelivered / RTO (where a custom status applies). */
+export const APPOINTMENT_OPEN_CONDITION = NOT_POD_PENDING;
+/**
+ * Appointment desk: Delivered (with the POD). Not limited to in-transit orders: delivered orders
+ * stay here as the team's record of what they got delivered (GRN Issue orders included).
+ */
+export const APPOINTMENT_DELIVERED_CONDITION: Prisma.ConsignmentOrderWhereInput = {
+  OR: [{ status: { in: DELIVERED_STATUSES } }, { courierStatus: { in: DELIVERED_STATUSES } }],
+};
 /**
  * Appointment desk split: picked up, appointment NOT booked yet (needs action).
  * The slip is optional: an appointment counts as booked as soon as its date is entered,
@@ -220,19 +229,26 @@ export const APPOINTMENT_HAS_SLIP_CONDITION: Prisma.ConsignmentOrderWhereInput =
 export const APPOINTMENT_NOT_BOOKED_CONDITION = APPOINTMENT_NO_SLIP_CONDITION;
 export const APPOINTMENT_BOOKED_CONDITION = APPOINTMENT_HAS_SLIP_CONDITION;
 
-export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked", "pod_pending", "undelivered", "rto"] as const;
+export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked", "pod_pending", "undelivered", "rto", "delivered"] as const;
 
-/** The where-condition of one Appointment desk list. */
-export function appointmentSubviewCondition(view: AppointmentSubview): Prisma.ConsignmentOrderWhereInput {
+/**
+ * The where-condition of one Appointment desk list (built-in lists; custom statuses and Delivered
+ * are built in the orders route). Not booked / Appointment booked leave out orders that carry a
+ * custom status: those sit in their own tab.
+ */
+export function appointmentSubviewCondition(view: AppointmentSubview, customOrderIds: string[] = []): Prisma.ConsignmentOrderWhereInput {
+  const noCustom = customOrderIds.length ? [{ id: { notIn: customOrderIds } }] : [];
   switch (view) {
-    case "booked": return APPOINTMENT_HAS_SLIP_CONDITION;
+    case "no_slip": return { AND: [APPOINTMENT_NO_SLIP_CONDITION, ...noCustom] };
+    case "delivered": return APPOINTMENT_DELIVERED_CONDITION;
+    case "booked": return { AND: [APPOINTMENT_HAS_SLIP_CONDITION, ...noCustom] };
     case "pod_pending": return APPOINTMENT_POD_PENDING_CONDITION;
     case "undelivered": return APPOINTMENT_UNDELIVERED_CONDITION;
     case "rto": return APPOINTMENT_RTO_CONDITION;
     default: return APPOINTMENT_NO_SLIP_CONDITION;
   }
 }
-export type AppointmentSubview = (typeof APPOINTMENT_SUBVIEWS)[number];
+export type AppointmentSubview = import("./types").AppointmentSubview;
 
 /**
  * Orders whose actual pickup (dispatch) happened inside `range`. The main app records the

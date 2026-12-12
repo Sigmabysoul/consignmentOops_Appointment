@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Logistics WorkHub: a dispatched parcel, ticked off. Bold shapes so it still reads at 16 px. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f43f5e"/>
+      <stop offset="1" stop-color="#be0f2a"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <path d="M32 6 56 18.5 32 31 8 18.5Z" fill="#ffc9d1"/>
+  <path d="M8 18.5 32 31v27L8 45.5Z" fill="#ffffff"/>
+  <path d="M56 18.5 32 31v27l24-12.5Z" fill="#ffe3e7"/>
+  <path d="M13.5 38.5l6.5 6.5 10.5-14" fill="none" stroke="#be0f2a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

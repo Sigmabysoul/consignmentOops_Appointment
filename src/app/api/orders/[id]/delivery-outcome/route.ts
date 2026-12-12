@@ -6,6 +6,7 @@ import { toClientOrder } from "@/lib/order-redaction";
 import { extractBoxDimensionGroups } from "@/lib/dimension-helper";
 import { ORDERED_ITEMS } from "@/lib/order-item-order";
 import { withJuniorReview } from "@/lib/junior-review-route";
+import { ensureAppointmentStatusTables, setOrderCustomStatus } from "@/lib/server/appointment-statuses";
 import {
   deliveryOutcomeRefusal,
   isUndeliveredOrder,
@@ -51,6 +52,8 @@ async function postHandler(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: `Forbidden: needs the 'Mark delivered' permission on ${precheck.channel}` }, { status: 403 });
     }
 
+    // The order leaves the team's own status tab (if it had one)
+    await ensureAppointmentStatusTables();
     const updated = await db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "ConsignmentOrder" WHERE id = ${id} FOR UPDATE`;
       const existing = await tx.consignmentOrder.findUnique({ where: { id } });
@@ -59,6 +62,7 @@ async function postHandler(req: NextRequest, { params }: { params: Promise<{ id:
       if (refusal) throw new OutcomeRefusal(409, { error: refusal, code: "OUTCOME_REFUSED" });
 
       const custom = (existing.customData as Record<string, any>) || {};
+      await setOrderCustomStatus(tx, id, null, user.name || user.username);
       const previous = custom.deliveryException;
       // Undelivered → RTO keeps the milestone from before Undelivered
       const previousCourierStatus = isUndeliveredOrder(existing)

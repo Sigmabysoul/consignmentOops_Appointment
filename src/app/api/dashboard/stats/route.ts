@@ -12,6 +12,8 @@ import {
   APPOINTMENT_POD_PENDING_CONDITION,
   APPOINTMENT_UNDELIVERED_CONDITION,
   APPOINTMENT_RTO_CONDITION,
+  APPOINTMENT_DELIVERED_CONDITION,
+  APPOINTMENT_OPEN_CONDITION,
   APPOINTMENT_APP_VISIBILITY,
   getMetricConditions,
   type MetricKey,
@@ -19,6 +21,7 @@ import {
 import { getIstQuickDateWindows } from "@/lib/date-utils";
 import { getPlannedDatesMap } from "@/lib/pickup-plan";
 import { countLocalPlannerOrders } from "@/lib/local-planner-service";
+import { getCustomStatusIndex } from "@/lib/server/appointment-statuses";
 
 export const dynamic = "force-dynamic";
 
@@ -102,6 +105,9 @@ export async function GET(req: NextRequest) {
       db.consignmentOrder.groupBy({ by: ["channel"], where, _count: { id: true } });
     const warehouseScope = JSON.stringify(baseWhere.AND);
     const cachedWarehouses = getCachedWarehouses(warehouseScope);
+    // The team's own appointment statuses: their orders leave Not booked / Appointment booked
+    const customIndex = await getCustomStatusIndex();
+    const noCustom = customIndex.allOrderIds.length ? [{ id: { notIn: customIndex.allOrderIds } }] : [];
 
     const [
       trackingMissing,
@@ -149,12 +155,21 @@ export async function GET(req: NextRequest) {
       groupCount(withoutChannel(upcomingWhere)),
 
       // Appointment desk split: not booked (no date, no slip) / booked (date or slip) / POD pending
-      db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_NO_SLIP_CONDITION] } }),
-      db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_HAS_SLIP_CONDITION] } }),
+      db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_NO_SLIP_CONDITION, ...noCustom] } }),
+      db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_HAS_SLIP_CONDITION, ...noCustom] } }),
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_POD_PENDING_CONDITION] } }),
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_UNDELIVERED_CONDITION] } }),
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_RTO_CONDITION] } }),
     ]);
+    const [appointmentDeliveredCount, ...customCounts] = await Promise.all([
+      db.consignmentOrder.count({ where: { AND: [...baseWhere.AND, APPOINTMENT_DELIVERED_CONDITION] } }),
+      ...customIndex.statuses.map((st) =>
+        db.consignmentOrder.count({
+          where: { AND: [...appointmentWhere.AND, APPOINTMENT_OPEN_CONDITION, { id: { in: customIndex.byStatus.get(st.id) || [] } }] },
+        })
+      ),
+    ]);
+    const appointmentCustomStatuses = customIndex.statuses.map((st, i) => ({ ...st, count: customCounts[i] }));
     if (!cachedWarehouses) setCachedWarehouses(warehouseScope, warehousesRaw as any);
 
     // Ready to Pickup split by planned pickup date (same rules as the desk's quick filters:
@@ -276,6 +291,8 @@ export async function GET(req: NextRequest) {
         appointmentPodPendingCount,
         appointmentUndeliveredCount,
         appointmentRtoCount,
+        appointmentDeliveredCount,
+        appointmentCustomStatuses,
         bookingUnplannedCount: pickupSplit.unplanned,
         bookingMissedCount: pickupSplit.missed,
         bookingTodayCount: pickupSplit.today,

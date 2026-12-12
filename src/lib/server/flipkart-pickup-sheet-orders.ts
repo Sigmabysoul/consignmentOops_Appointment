@@ -15,6 +15,7 @@ import {
   EKART_COURIER,
   ekartChildLabels,
   isEkartCourier,
+  guessStillHolds,
   isValidLr,
   labelBoxCount,
   type PickupSheetOrderSnapshot,
@@ -35,6 +36,41 @@ const ORDER_SELECT = {
   grnStatus: true,
   createdAt: true,
 } as const;
+
+const TOTALS_SELECT = {
+  id: true,
+  channel: true,
+  roPoNumber: true,
+  boxCount: true,
+  totalQty: true,
+  isDeleted: true,
+  isArchived: true,
+  items: { select: { id: true, boxCount: true, totalQty: true } },
+} as const;
+
+type TotalsRow = {
+  id: string;
+  boxCount: number | null;
+  totalQty: number | null;
+  items: Array<{ id: string; boxCount: number | null; totalQty: number | null }>;
+};
+
+/**
+ * Boxes and units of one RO across all its live rows, as the main app's sheet totals them: the
+ * products' boxes / quantities when the RO has products, else the rows' own. Null when zero.
+ */
+export function roTotals(rows: TotalsRow[]): { totalBoxes: number | null; totalUnits: number | null } {
+  const items = new Map<string, { boxCount: number | null; totalQty: number | null }>();
+  for (const r of rows) for (const it of r.items || []) items.set(it.id, it);
+  const src = items.size ? Array.from(items.values()) : rows;
+  const boxes = src.reduce((a, x) => a + (Number(x.boxCount) || 0), 0);
+  const units = src.reduce((a, x) => a + (Number(x.totalQty) || 0), 0);
+  return { totalBoxes: boxes > 0 ? boxes : null, totalUnits: units > 0 ? units : null };
+}
+
+function roKey(o: { channel: string; roPoNumber: string }) {
+  return `${o.channel}:${o.roPoNumber}`;
+}
 
 function labelCountOf(customData: unknown): number {
   const b = (customData as any)?.shippingLabelBarcodes;
@@ -70,10 +106,23 @@ export async function loadPickupSheetCandidates(user: PermissionHolder): Promise
   const out: PickupSheetOrderSnapshot[] = [];
   for (const o of rows) {
     if (!isFlipkartFbfOrFksb(o.channel) || isClosedOrder(o as any)) continue;
-    const key = `${o.channel}:${o.roPoNumber}`;
+    const key = roKey(o);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(snapshotOf(o));
+  }
+  // Boxes / units of each whole RO: what a guessed CID is confirmed against
+  if (out.length) {
+    const totalsRows = await db.consignmentOrder.findMany({
+      where: {
+        roPoNumber: { in: Array.from(new Set(out.map((o) => o.roPoNumber))) },
+        NOT: [{ isDeleted: true }, { isArchived: true }],
+      },
+      select: TOTALS_SELECT,
+    });
+    const byRo = new Map<string, TotalsRow[]>();
+    for (const r of totalsRows) byRo.set(roKey(r), [...(byRo.get(roKey(r)) || []), r]);
+    for (const o of out) Object.assign(o, roTotals(byRo.get(roKey(o)) || []));
   }
   return out;
 }
@@ -112,6 +161,12 @@ export interface ApplyItem {
   cid: string;
   lr: string;
   sheetBoxes?: number | null;
+  sheetUnits?: number | null;
+  /**
+   * Set when the app guessed the order: the CID as read off the photo. The guess is checked again
+   * here (near CID, the RO's boxes AND units equal the sheet's) before anything is saved.
+   */
+  guessedFromCid?: string | null;
   /** What the approver saw: the row is refused if the order changed since. */
   expectedCourier?: string | null;
   expectedTrackingId?: string | null;
@@ -146,6 +201,21 @@ export async function applyPickupSheetItem(user: Actor, item: ApplyItem): Promis
       // CID / RO / PO is matched in full and never altered: refuse anything but an exact match
       if (String(existing.roPoNumber || "").trim() !== String(item.cid || "").trim()) {
         return { orderId, ok: false as const, error: `CID ${item.cid} is not this order's number (${existing.roPoNumber})`, code: "CID_MISMATCH" };
+      }
+      if (item.guessedFromCid) {
+        const roRows = await tx.consignmentOrder.findMany({
+          where: { channel: existing.channel, roPoNumber: existing.roPoNumber, NOT: [{ isDeleted: true }, { isArchived: true }] },
+          select: TOTALS_SELECT,
+        });
+        const totals = roTotals(roRows);
+        if (!guessStillHolds(item.guessedFromCid, item.sheetBoxes, item.sheetUnits, { roPoNumber: existing.roPoNumber, ...totals })) {
+          return {
+            orderId,
+            ok: false as const,
+            error: `Guess no longer holds: the order's boxes / units (${totals.totalBoxes ?? "?"} / ${totals.totalUnits ?? "?"}) aren't the sheet's (${item.sheetBoxes ?? "?"} / ${item.sheetUnits ?? "?"})`,
+            code: "GUESS_MISMATCH",
+          };
+        }
       }
       if (!isFlipkartFbfOrFksb(existing.channel)) {
         return { orderId, ok: false as const, error: "Not a Flipkart FBF / FKSB order", code: "NOT_FLIPKART" };
@@ -223,6 +293,9 @@ export async function applyPickupSheetItem(user: Actor, item: ApplyItem): Promis
               source: "Flipkart pickup sheet",
               channel: existing.channel,
               roPoNumber: existing.roPoNumber,
+              ...(item.guessedFromCid
+                ? { guessedFromCid: item.guessedFromCid, confirmedBy: `boxes ${item.sheetBoxes} · units ${item.sheetUnits}` }
+                : {}),
             },
           },
         });
@@ -236,6 +309,7 @@ export async function applyPickupSheetItem(user: Actor, item: ApplyItem): Promis
           .filter((a) => a.field !== "shippingLabelBarcodes")
           .map((a) => `${a.field === "courierPartner" ? "Courier" : "Master AWB"} ${a.oldVal} → ${a.newVal}`)
           .concat(`${labels.length} Ekart box label(s)`)
+          .concat(item.guessedFromCid ? [`CID guessed from ${item.guessedFromCid} (boxes ${item.sheetBoxes} · units ${item.sheetUnits} match)`] : [])
           .join(" · ");
         const changes: ChangeInput[] = [{ kind: "ACTION", label: "Flipkart pickup sheet: Ekart LR saved", newValue: detail }];
         await recordJuniorChanges(user, existing, changes, tx);

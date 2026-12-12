@@ -11,6 +11,10 @@ import { DashboardView } from "@/components/dashboard/DashboardView";
 import { BookingView } from "@/components/booking/BookingView";
 import { AppointmentView } from "@/components/appointment/AppointmentView";
 import { UpcomingView } from "@/components/upcoming/UpcomingView";
+import { DeliveredView } from "@/components/appointment/DeliveredView";
+import { ChannelBadge } from "@/components/ui/ChannelBadge";
+import { colorClasses } from "@/lib/appointment-status";
+import { isSameTab, type OrderLocation } from "@/lib/order-location";
 import { getDeskDateConfig } from "@/components/toolbar/FilterToolbar";
 import { KanbanView } from "@/components/views/KanbanView";
 import { TimelineView } from "@/components/views/TimelineView";
@@ -18,7 +22,7 @@ import { OrderDetailsDrawer, type DrawerFocus } from "@/components/drawer/OrderD
 import { FilterToolbar } from "@/components/toolbar/FilterToolbar";
 import { ShippingPresetsModal } from "@/components/presets/ShippingPresetsModal";
 import { useToast } from "@/components/ui/Toast";
-import { CalendarCheck2, GanttChartSquare, Hourglass, Kanban, Lock, RefreshCw, Sliders, Truck, X } from "lucide-react";
+import { ArrowRight, CalendarCheck2, GanttChartSquare, Hourglass, Kanban, Lock, RefreshCw, Search, Sliders, Truck, X } from "lucide-react";
 import {
   SessionUser,
   AppointmentOrder,
@@ -60,6 +64,21 @@ export default function AppointmentDashboard() {
     const t = setTimeout(() => setDebouncedSearch(searchTerm), searchTerm ? 300 : 0);
     return () => clearTimeout(t);
   }, [searchTerm]);
+  // Search finds an order in any tab: where each match is (shown when it is not in the open tab)
+  const [locateMatches, setLocateMatches] = useState<Array<{ id: string; roPoNumber: string; channel: string; location: OrderLocation }>>([]);
+  useEffect(() => {
+    const q = debouncedSearch.trim();
+    if (q.length < 3) {
+      setLocateMatches([]);
+      return;
+    }
+    const ctrl = new AbortController();
+    fetch(`/api/orders/locate?search=${encodeURIComponent(q)}`, { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : { matches: [] }))
+      .then((d) => setLocateMatches(Array.isArray(d.matches) ? d.matches : []))
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [debouncedSearch]);
   const [selectedChannel, setSelectedChannel] = useState<string>("ALL");
   const [selectedCourier, setSelectedCourier] = useState<string>("ALL");
   const [selectedWarehouse, setSelectedWarehouse] = useState<string>("ALL");
@@ -506,8 +525,8 @@ export default function AppointmentDashboard() {
   useEffect(() => {
     const cfg = getDeskDateConfig(activeView, apptView);
     setDateType(cfg.dateTypes[0].value);
-    // Upcoming lists the soonest pickup first; the other desks keep newest-created first
-    setSortBy(activeView === "upcoming" ? "pickupDate" : "createdAt");
+    // Upcoming lists the soonest pickup first; Delivered the latest delivery; the other desks newest-created first
+    setSortBy(defaultSortFor(activeView, apptView));
     setSortDir(activeView === "upcoming" ? "asc" : "desc");
     // A quick date this desk does not offer (e.g. "Not booked yet" off Ready to Pickup) resets to All dates
     setQuickDate((q) => (cfg.pills.some((p) => p.id === q) ? q : "all"));
@@ -535,9 +554,22 @@ export default function AppointmentDashboard() {
     setStartDate("");
     setEndDate("");
     setDateType(getDeskDateConfig(activeView, apptView).dateTypes[0].value);
-    setSortBy(activeView === "upcoming" ? "pickupDate" : "createdAt");
+    setSortBy(defaultSortFor(activeView, apptView));
     setSortDir(activeView === "upcoming" ? "asc" : "desc");
     setPage(1);
+  };
+
+  // Jump to the tab a searched order is in (search text kept; other filters cleared so it shows)
+  const goToLocation = (loc: OrderLocation, channel: string) => {
+    if (!loc.view) return;
+    setSelectedCourier("ALL");
+    setSelectedWarehouse("ALL");
+    setSelectedStatus("ALL");
+    setSelectedDeliveryStatus("ALL");
+    setStartDate("");
+    setEndDate("");
+    if (selectedChannel !== "ALL" && selectedChannel !== channel) setSelectedChannel("ALL");
+    navigateTo({ view: loc.view, appt: loc.appt });
   };
 
   if (isAuthLoading) {
@@ -558,7 +590,7 @@ export default function AppointmentDashboard() {
   const DESK_META: Record<Exclude<ActiveView, "dashboard">, { icon: React.ComponentType<{ className?: string }>; title: string; description: string }> = {
     upcoming: { icon: Hourglass, title: "Upcoming orders", description: "New and In Processing orders not fully packed yet: the pickups to plan for" },
     booking: { icon: Truck, title: "Ready to pickup", description: "Fully packed orders: book the truck and set the planned pickup date" },
-    appointment: { icon: CalendarCheck2, title: "Appointments", description: "Picked-up orders: book the delivery appointment, then mark delivered with the POD" },
+    appointment: { icon: CalendarCheck2, title: "In-Transit", description: "Picked-up orders: book the delivery appointment, then mark delivered with the POD" },
     kanban: { icon: Kanban, title: "Kanban board", description: "Every open order by stage: what is remaining and what has gone" },
     timeline: { icon: GanttChartSquare, title: "Timeline", description: "Open orders on a schedule (up to 100)" },
   };
@@ -578,7 +610,7 @@ export default function AppointmentDashboard() {
             { key: "overdue", label: "Missed pickup", count: stats?.bookingMissedCount, alert: true, hint: "Planned day passed: reschedule" },
             { key: "today", label: "Pickup today", count: stats?.bookingTodayCount },
             { key: "tomorrow", label: "Pickup tomorrow", count: stats?.bookingTomorrowCount },
-            { key: "all", label: "All packed", count: stats?.bookingCount },
+            { key: "all", label: "All packed", count: stats?.bookingCount, keep: true },
           ],
           footer: "By planned pickup date (set in this app only).",
         }
@@ -596,8 +628,17 @@ export default function AppointmentDashboard() {
             { key: "pod_pending", label: "POD pending", count: stats?.appointmentPodPendingCount, alert: true, hint: "Delivered, POD still to upload" },
             { key: "undelivered", label: "Undelivered", count: stats?.appointmentUndeliveredCount, alert: true, hint: "Delivery failed: mark delivered or send RTO" },
             { key: "rto", label: "RTO", count: stats?.appointmentRtoCount, hint: "Returned to origin" },
+            // The team's own statuses: one tab each, while it holds orders
+            ...(stats?.appointmentCustomStatuses || []).map((st) => ({
+              key: `custom:${st.id}`,
+              label: st.label,
+              count: st.count,
+              dotClass: colorClasses(st.color).dot,
+              hint: "Your own status: set it from an order's status dropdown",
+            })),
+            { key: "delivered", label: "Delivered", count: stats?.appointmentDeliveredCount, hint: "Every order delivered with its POD, and its full story" },
           ],
-          footer: "Entering the appointment date (or uploading a slip) moves an order to Appointment booked. The slip is optional.",
+          footer: "Pick a status in an order's status dropdown to move it to that tab; \"Create new status\" there adds a tab. Tabs with no orders are hidden.",
         }
       : activeView === "upcoming"
       ? {
@@ -614,7 +655,7 @@ export default function AppointmentDashboard() {
             { key: "tomorrow", label: "Tomorrow", count: stats?.upcomingTomorrowCount },
             { key: "unplanned", label: "No pickup date", count: stats?.upcomingNoPickupDateCount, hint: "Pickup date not set in the main app" },
             { key: "ro_expired", label: "RO expired", count: stats?.upcomingRoExpiredCount, alert: true },
-            { key: "all", label: "All dates", count: stats?.upcomingCount },
+            { key: "all", label: "All dates", count: stats?.upcomingCount, keep: true },
           ],
           footer: "By the pickup date set in the main app.",
         }
@@ -788,8 +829,29 @@ export default function AppointmentDashboard() {
                 />
               )}
 
+              {/* Search: matches that sit in another tab, with a jump there */}
+              {searchTerm.trim().length >= 3 && (activeView === "upcoming" || activeView === "booking" || activeView === "appointment") && (
+                <OtherTabMatches
+                  matches={locateMatches.filter((m) => !isSameTab(m.location, activeView, apptView))}
+                  onGo={(m) => goToLocation(m.location, m.channel)}
+                />
+              )}
+
+              {/* Delivered: the team's record, every delivery with its story */}
+              {activeView === "appointment" && apptView === "delivered" && (
+                <DeliveredView
+                  orders={orders}
+                  isLoading={isLoadingOrders}
+                  page={page}
+                  totalOrders={totalOrders}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                  onOpenOrderDrawer={(order) => setSelectedDrawerOrder(order)}
+                />
+              )}
+
               {/* Appointments: picked-up orders (not booked / booked / POD pending, chosen in the status list) */}
-              {activeView === "appointment" && (
+              {activeView === "appointment" && apptView !== "delivered" && (
                 <AppointmentView
                   orders={orders}
                   isLoading={isLoadingOrders}
@@ -815,6 +877,7 @@ export default function AppointmentDashboard() {
                   podPendingCount={stats?.appointmentPodPendingCount}
                   undeliveredCount={stats?.appointmentUndeliveredCount}
                   rtoCount={stats?.appointmentRtoCount}
+                  customStatuses={stats?.appointmentCustomStatuses || []}
                 />
               )}
 
@@ -969,5 +1032,43 @@ export default function AppointmentDashboard() {
         onPresetsUpdated={handleRefresh}
       />
     </AppShell>
+  );
+}
+
+function defaultSortFor(view: ActiveView, appt: AppointmentSubview): string {
+  if (view === "upcoming") return "pickupDate";
+  if (view === "appointment" && appt === "delivered") return "deliveryDate";
+  return "createdAt";
+}
+
+/** Orders matching the search that are in another tab: where they are, and a jump there. */
+function OtherTabMatches({
+  matches,
+  onGo,
+}: {
+  matches: Array<{ id: string; roPoNumber: string; channel: string; location: OrderLocation }>;
+  onGo: (m: { id: string; roPoNumber: string; channel: string; location: OrderLocation }) => void;
+}) {
+  if (!matches.length) return null;
+  return (
+    <div className="ui-card border-sky-200 bg-sky-50/60 p-3">
+      <div className="mb-2 flex items-center gap-1.5 text-[12px] font-semibold text-sky-900">
+        <Search className="h-3.5 w-3.5" /> Also found in other tabs
+      </div>
+      <ul className="space-y-1.5">
+        {matches.map((m) => (
+          <li key={m.id} className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[12.5px] shadow-xs">
+            <span className="ui-mono font-semibold text-slate-900">{m.roPoNumber}</span>
+            <ChannelBadge channel={m.channel} size="sm" />
+            <span className={m.location.view ? "text-slate-700" : "text-slate-500 italic"}>{m.location.label}</span>
+            {m.location.view && (
+              <button type="button" onClick={() => onGo(m)} className="ui-btn-primary ui-btn-sm ml-auto">
+                Go there <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

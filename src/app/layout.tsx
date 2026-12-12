@@ -3,7 +3,8 @@ import "./globals.css";
 import { ToastProvider } from "@/components/ui/Toast";
 
 export const metadata: Metadata = {
-  title: "The Logistics WorkHub | Appointment & Dispatch Desk",
+  // Short name first: it is what shows in a crowded tab strip (the icon is src/app/icon.svg)
+  title: "Logistics WorkHub · Dispatch desk",
   description: "Dedicated Logistics WorkHub and Appointment Tracking Application",
 };
 

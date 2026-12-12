@@ -11,7 +11,8 @@ import {
   BOOKING_FILTER_CONDITIONS,
   UPCOMING_FILTER_CONDITIONS,
   APPOINTMENT_FILTER_CONDITIONS,
-  APPOINTMENT_SUBVIEWS,
+  APPOINTMENT_DELIVERED_CONDITION,
+  APPOINTMENT_OPEN_CONDITION,
   appointmentSubviewCondition,
   type AppointmentSubview,
   IN_TRANSIT_ORDER_STATUSES,
@@ -35,6 +36,8 @@ import { ORDER_LIST_INCLUDE } from "@/lib/order-include";
 import { getAllPlannedOrderIds, getOrderIdsWithPlanInRange, getPickupPlansMap } from "@/lib/pickup-plan";
 import { getPendingApprovalsMap } from "@/lib/change-approvals";
 import { getActiveTripsMap } from "@/lib/local-trips";
+import { buildOrderJourney, customStatusIdOf, isCustomSubview, parseApptSubview } from "@/lib/appointment-status";
+import { getCustomStatusIndex, getOrderCustomStatusMap } from "@/lib/server/appointment-statuses";
 
 /** Kanban loads each column separately (no 100-row page cap); each column shows at most this many cards. */
 const KANBAN_COLUMN_LIMIT = 200;
@@ -70,10 +73,8 @@ export async function GET(req: NextRequest) {
     const sortDir = (searchParams.get("sortDir") || "desc").toLowerCase() === "asc" ? "asc" : "desc";
     // Appointment desk split: "no_slip" = not booked (no appointment date, no slip), "booked" (date entered or slip on file)
     // or "pod_pending" (marked delivered, POD still to upload)
-    const apptParam = (searchParams.get("appt") || "no_slip").toLowerCase();
-    const apptView: AppointmentSubview = (APPOINTMENT_SUBVIEWS as readonly string[]).includes(apptParam)
-      ? (apptParam as AppointmentSubview)
-      : "no_slip";
+    // Also "delivered" and the team's own statuses ("custom:<id>")
+    const apptView: AppointmentSubview = parseApptSubview(searchParams.get("appt") || "no_slip") || "no_slip";
 
     // Drafts, New, cancelled and archived orders never reach the Appointment app
     const whereConditions: any = {
@@ -102,10 +103,18 @@ export async function GET(req: NextRequest) {
     } else if (tab === "booking") {
       whereConditions.AND.push(...BOOKING_FILTER_CONDITIONS);
     } else if (tab === "appointment") {
-      whereConditions.AND.push(
-        ...APPOINTMENT_FILTER_CONDITIONS,
-        appointmentSubviewCondition(apptView)
-      );
+      if (apptView === "delivered") {
+        // The team's delivered record: every delivered order, not only in-transit ones
+        whereConditions.AND.push(APPOINTMENT_DELIVERED_CONDITION);
+      } else {
+        const customIndex = await getCustomStatusIndex();
+        whereConditions.AND.push(...APPOINTMENT_FILTER_CONDITIONS);
+        if (isCustomSubview(apptView)) {
+          whereConditions.AND.push(APPOINTMENT_OPEN_CONDITION, { id: { in: customIndex.byStatus.get(customStatusIdOf(apptView)!) || [] } });
+        } else {
+          whereConditions.AND.push(appointmentSubviewCondition(apptView, customIndex.allOrderIds));
+        }
+      }
     } else if (TAB_METRIC_ALIASES[tab]) {
       whereConditions.AND.push(...(getMetricConditions(TAB_METRIC_ALIASES[tab], metricWindow) || []));
     }
@@ -206,7 +215,7 @@ export async function GET(req: NextRequest) {
         whereConditions.AND.push({ [dateType]: customRange });
       }
     } else if (tab === "appointment") {
-      if (apptView === "pod_pending") {
+      if (apptView === "pod_pending" || apptView === "delivered") {
         // Works on the delivery date entered when it was marked delivered
         if (quickRange) whereConditions.AND.push({ deliveryDate: quickRange });
         else if (quickDate === "overdue") whereConditions.AND.push({ deliveryDate: { lt: w.todayStart } });
@@ -381,6 +390,30 @@ export async function GET(req: NextRequest) {
       // Junior changes waiting for the senior logistics manager ("Needs approval")
       getPendingApprovalsMap(orderIds),
     ]);
+    // Appointment desk: each order's own status and its full change history (who changed what, how often)
+    const [customStatusMap, journeyAudits, journeyStatuses] =
+      tab === "appointment" && orderIds.length
+        ? await Promise.all([
+            getOrderCustomStatusMap(orderIds),
+            db.auditLog.findMany({
+              where: { orderId: { in: orderIds } },
+              select: { orderId: true, action: true, fieldChanged: true, oldValue: true, newValue: true, userName: true, timestamp: true },
+              orderBy: { timestamp: "asc" },
+            }),
+            db.orderStatusHistory.findMany({
+              where: { orderId: { in: orderIds } },
+              select: { orderId: true, fromStatus: true, toStatus: true, userName: true, timestamp: true },
+              orderBy: { timestamp: "asc" },
+            }),
+          ])
+        : [new Map(), [], []];
+    const groupBy = <T extends { orderId: string | null }>(rows: T[]) => {
+      const m = new Map<string, T[]>();
+      for (const r of rows) if (r.orderId) m.set(r.orderId, [...(m.get(r.orderId) || []), r]);
+      return m;
+    };
+    const auditsByOrder = groupBy(journeyAudits as Array<{ orderId: string | null } & Record<string, any>>);
+    const statusesByOrder = groupBy(journeyStatuses as Array<{ orderId: string | null } & Record<string, any>>);
     const actualPickupById = new Map<string, Date | null>();
     for (const id of dispatchedIds) {
       actualPickupById.set(
@@ -425,6 +458,11 @@ export async function GET(req: NextRequest) {
         pickupPlan: plansMap.get(order.id) ?? null,
         localTrip: tripsMap.get(order.id) ?? null,
         pendingApproval: approvalsMap.get(order.id) ?? null,
+        customStatus: (customStatusMap as Map<string, any>).get(order.id) ?? null,
+        journey:
+          tab === "appointment"
+            ? buildOrderJourney((auditsByOrder.get(order.id) || []) as any, (statusesByOrder.get(order.id) || []) as any)
+            : null,
         courierPartner: effectiveCourier,
         boxDimensionGroups,
         trackingLink: order.trackingLink || null, // No automatic external URL generation

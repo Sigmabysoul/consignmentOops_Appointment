@@ -18,6 +18,7 @@ import { extractBoxDimensionGroups } from "@/lib/dimension-helper";
 import { MAX_POD_BYTES, POD_ACCEPTED_EXTENSIONS, POD_DOC_TYPE, PodRecord, isAcceptedPodFile } from "@/lib/pod";
 import { ORDERED_ITEMS } from "@/lib/order-item-order";
 import { withJuniorReview } from "@/lib/junior-review-route";
+import { ensureAppointmentStatusTables, setOrderCustomStatus } from "@/lib/server/appointment-statuses";
 
 export const dynamic = "force-dynamic";
 
@@ -113,6 +114,8 @@ async function postHandler(req: NextRequest, { params }: { params: Promise<{ id:
     }
     const remarks = String(form.get("remarks") || "").trim();
     const buffer = f ? Buffer.from(await f.arrayBuffer()) : null;
+    // A delivered / Undelivered / RTO order leaves the team's own status tab
+    await ensureAppointmentStatusTables();
     const actor = user.name || user.username;
 
     const updated = await db.$transaction(async (tx) => {
@@ -125,6 +128,7 @@ async function postHandler(req: NextRequest, { params }: { params: Promise<{ id:
       if (refusal) throw refusal;
       const custom = (existing.customData as any) || {};
       const wasPodPending = isPodPendingOrder(existing);
+      await setOrderCustomStatus(tx, id, null, user.name || user.username);
 
       if (!f || !buffer) {
         // Delivered without the POD: "POD Pending" until the POD is uploaded

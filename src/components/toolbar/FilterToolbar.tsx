@@ -76,6 +76,19 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
       dateTypes: [{ value: "actualPickupDate", label: "Picked up on" }],
     };
   }
+  if (view === "appointment" && appt === "delivered") {
+    return {
+      basis: "delivery date",
+      overdueLabel: "Delivered before today",
+      showUnplanned: false,
+      pills: standardPills("Delivered before today"),
+      dateTypes: [
+        { value: "deliveryDate", label: "Delivered on" },
+        { value: "appointmentDate", label: "Appt date" },
+        { value: "actualPickupDate", label: "Picked up on" },
+      ],
+    };
+  }
   if (view === "appointment" && appt === "pod_pending") {
     return {
       basis: "delivery date",

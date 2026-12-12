@@ -2,8 +2,9 @@
 
 /**
  * Flipkart pickup sheet: upload the photo Ekart sends each day (… LR … fk_mp_<CID> … boxes …).
- * Every row is matched to its Flipkart order by the full CID (= RO / PO number, never altered or
- * guessed; a CID not in the app is shown as such) and shown with ALL the changes saving it makes
+ * Every row is matched to its Flipkart order by the full CID (= RO / PO number, never altered). When
+ * the CID is unclear in the photo or not in the app, the app may guess a near CID, but only when
+ * that order's boxes AND units are exactly the sheet's (else the row is blocked). Each row is shown with ALL the changes saving it makes
  * (courier → Ekart, master AWB → LR, child box labels → LR + 0001…), replacing whatever the order
  * held before. Nothing is saved until a person approves: all at once, the ticked rows, or one by one;
  * a row can also be rejected (left unchanged).
@@ -149,9 +150,12 @@ export default function FlipkartPickupSheetPage() {
         body: JSON.stringify({
           items: list.map((r) => ({
             orderId: r.order!.id,
-            cid: r.cid,
+            // A guessed row is saved under the order's own CID; the CID read is sent so the server re-checks the guess
+            cid: r.match === "guessed" ? r.order!.roPoNumber : r.cid,
             lr: r.lrInput.trim(),
             sheetBoxes: r.sheetBoxes,
+            sheetUnits: r.sheetUnits,
+            guessedFromCid: r.match === "guessed" ? r.cid : null,
             expectedCourier: r.seen?.courierPartner ?? null,
             expectedTrackingId: r.seen?.trackingId ?? null,
           })),
@@ -166,7 +170,7 @@ export default function FlipkartPickupSheetPage() {
               if (!keys.has(r.key)) return r;
               const result = byOrder.get(r.order!.id);
               if (result?.ok) {
-                return { ...r, status: "saved", order: result.order, needsApproval: result.needsApproval };
+                return { ...r, status: "saved", order: { ...r.order!, ...result.order }, needsApproval: result.needsApproval };
               }
               return { ...r, status: "failed", error: result?.error || "Not saved" };
             })
@@ -341,7 +345,17 @@ export default function FlipkartPickupSheetPage() {
                         </div>
                         <div className="text-[12px]">
                           <div className="text-[10px] uppercase tracking-wide text-[#a3a3a3]">Order in app</div>
-                          {r.order ? (
+                          {r.order && r.match === "guessed" ? (
+                            <span
+                              className="flex items-center gap-1.5"
+                              title={`Guessed: the photo reads ${r.cid}; order ${r.order.roPoNumber} is the only near CID with the sheet's boxes and units`}
+                            >
+                              <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                              <span className="ui-mono font-semibold text-amber-800">{r.order.roPoNumber}</span>
+                              <span className="rounded border border-amber-200 bg-amber-50 px-1 text-[10px] font-semibold text-amber-800">Guessed</span>
+                              <ChannelBadge channel={r.order.channel} size="sm" />
+                            </span>
+                          ) : r.order ? (
                             <span className="flex items-center gap-1.5" title="Matched on the full CID (= RO / PO number)">
                               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
                               <ChannelBadge channel={r.order.channel} size="sm" />
@@ -375,7 +389,13 @@ export default function FlipkartPickupSheetPage() {
                         <div className="text-[12px]">
                           <div className="text-[10px] uppercase tracking-wide text-[#a3a3a3]">Boxes</div>
                           <span>
-                            sheet {r.sheetBoxes ?? "?"} · order {r.order?.boxCount ?? "?"}
+                            sheet {r.sheetBoxes ?? "?"} · order {r.order?.totalBoxes ?? r.order?.boxCount ?? "?"}
+                          </span>
+                        </div>
+                        <div className="text-[12px]">
+                          <div className="text-[10px] uppercase tracking-wide text-[#a3a3a3]">Units</div>
+                          <span>
+                            sheet {r.sheetUnits ?? "?"} · order {r.order?.totalUnits ?? "?"}
                           </span>
                         </div>
 

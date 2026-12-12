@@ -32,13 +32,14 @@ import {
   FileCheck2,
   PackageCheck,
   FileClock,
-  Upload,
   PackageX,
   Undo2,
 } from "lucide-react";
-import { isPodPendingOrder, isRtoOrder, isUndeliveredOrder } from "@/lib/order-filters";
 import { PickupDates } from "@/components/ui/PickupDates";
 import { consignmentOrderUrl } from "@/components/shell/nav-config";
+import { AppointmentStatusControl } from "@/components/appointment/AppointmentStatusControl";
+import { JourneyChip } from "@/components/appointment/OrderJourney";
+import { colorClasses, type AppointmentCustomStatus } from "@/lib/appointment-status";
 
 interface AppointmentViewProps {
   orders: AppointmentOrder[];
@@ -64,6 +65,8 @@ interface AppointmentViewProps {
   podPendingCount?: number;
   undeliveredCount?: number;
   rtoCount?: number;
+  /** The team's own statuses (status dropdown options, one tab each). */
+  customStatuses?: AppointmentCustomStatus[];
 }
 
 export function AppointmentView({
@@ -88,6 +91,7 @@ export function AppointmentView({
   podPendingCount,
   undeliveredCount,
   rtoCount,
+  customStatuses = [],
 }: AppointmentViewProps) {
   const { showToast } = useToast();
 
@@ -165,27 +169,6 @@ export function AppointmentView({
   // Manual Status Action: Mark Delivered (POD now or later: without it the order is "POD Pending")
   const [deliverOrder, setDeliverOrder] = useState<AppointmentOrder | null>(null);
   const handleMarkDelivered = (order: AppointmentOrder) => setDeliverOrder(order);
-
-  // Undelivered / RTO: the order moves to that list (Undelivered can still be delivered or go RTO)
-  const [movingOrderId, setMovingOrderId] = useState<string | null>(null);
-  const handleMoveOutcome = async (order: AppointmentOrder, outcome: "UNDELIVERED" | "RTO") => {
-    setMovingOrderId(order.id);
-    try {
-      const res = await fetch(`/api/orders/${order.id}/delivery-outcome`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ outcome }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Could not move the order");
-      showToast(`${order.roPoNumber} moved to ${outcome === "RTO" ? "RTO" : "Undelivered"}`, "success");
-      onOrderUpdated();
-    } catch (err: any) {
-      showToast(err.message || "Could not move the order", "error");
-    } finally {
-      setMovingOrderId(null);
-    }
-  };
 
   const subTabs = (
     <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Appointment lists">
@@ -282,6 +265,8 @@ export function AppointmentView({
                           ? "No undelivered orders"
                           : subview === "rto"
                           ? "No RTO orders"
+                          : subview.startsWith("custom:")
+                          ? "No orders with this status"
                           : "No booked appointments"}
                       </p>
                       <p className="ui-muted">
@@ -290,9 +275,11 @@ export function AppointmentView({
                           : subview === "pod_pending"
                           ? "Orders marked delivered without a POD wait here. Uploading the POD marks them Delivered."
                           : subview === "undelivered"
-                          ? "Orders moved here from Appointment booked when the delivery failed. Mark them delivered or send them RTO."
+                          ? "Orders set to Undelivered with the status dropdown when the delivery failed."
                           : subview === "rto"
                           ? "Orders returned to origin are listed here."
+                          : subview.startsWith("custom:")
+                          ? "Pick this status in an order's status dropdown to move it here."
                           : "Orders move here once an appointment date is entered or a slip is uploaded (the slip is optional)."}
                       </p>
                     </div>
@@ -364,6 +351,8 @@ export function AppointmentView({
                               <span className="truncate">{order.personalNote}</span>
                             </button>
                           )}
+
+                          <JourneyChip journey={order.journey} roPoNumber={order.roPoNumber} />
                         </div>
                       </td>
 
@@ -549,6 +538,15 @@ export function AppointmentView({
                       <td className="ui-td">
                         <div className="flex flex-col items-start gap-1">
                           <StatusBadge status={order.status || order.courierStatus} size="sm" />
+                          {order.customStatus && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-semibold ${colorClasses(order.customStatus.color).chip}`}
+                              title={`Set by ${order.customStatus.setBy || "?"} · ${formatDateTimeDisplay(order.customStatus.setAt)}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${colorClasses(order.customStatus.color).dot}`} />
+                              {order.customStatus.label}
+                            </span>
+                          )}
                           <DelhiveryTrackingTag order={order} />
                           <ShiprocketTrackingTag order={order} />
 
@@ -582,58 +580,15 @@ export function AppointmentView({
                       {/* Actions */}
                       <td className="ui-td text-right">
                         <div className="flex flex-col items-end gap-1.5">
-                          {isRtoOrder(order) ? (
-                            <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-800">
-                              <Undo2 className="h-3 w-3" /> RTO
-                            </span>
-                          ) : null}
-                          {!isDelivered && !isRtoOrder(order) && (subview === "booked" || isUndeliveredOrder(order)) && (
-                            <div className="flex flex-wrap justify-end gap-1">
-                              {!isUndeliveredOrder(order) && (
-                                <button
-                                  type="button"
-                                  disabled={movingOrderId === order.id}
-                                  onClick={() => void handleMoveOutcome(order, "UNDELIVERED")}
-                                  title="Delivery failed: move to Undelivered"
-                                  className="ui-btn-secondary ui-btn-sm text-rose-700"
-                                >
-                                  <PackageX className="h-3.5 w-3.5" />
-                                  <span>Undelivered</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={movingOrderId === order.id}
-                                onClick={() => void handleMoveOutcome(order, "RTO")}
-                                title="Returned to origin: move to RTO"
-                                className="ui-btn-secondary ui-btn-sm text-amber-800"
-                              >
-                                <Undo2 className="h-3.5 w-3.5" />
-                                <span>RTO</span>
-                              </button>
-                            </div>
+                          {/* One status dropdown: the order moves to the chosen status's tab */}
+                          {!isDelivered && (
+                            <AppointmentStatusControl
+                              order={order}
+                              customStatuses={customStatuses}
+                              onMarkDelivered={() => handleMarkDelivered(order)}
+                              onChanged={onOrderUpdated}
+                            />
                           )}
-                          {isRtoOrder(order) ? null : !isDelivered && isPodPendingOrder(order) ? (
-                            <button
-                              type="button"
-                              onClick={() => handleMarkDelivered(order)}
-                              title="Upload the POD: the order then becomes Delivered"
-                              className="ui-btn-success"
-                            >
-                              <Upload className="h-3.5 w-3.5" />
-                              <span>Upload POD</span>
-                            </button>
-                          ) : !isDelivered ? (
-                            <button
-                              type="button"
-                              onClick={() => handleMarkDelivered(order)}
-                              title="Mark delivered (attach the POD now, or later: it shows as POD Pending until then)"
-                              className="ui-btn-success"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              <span>Mark delivered</span>
-                            </button>
-                          ) : null}
 
                           <div className="flex flex-wrap items-center justify-end gap-0.5">
                             <button

@@ -9,6 +9,18 @@ export interface RailItem {
   /** Red count when above zero (work waiting). */
   alert?: boolean;
   hint?: string;
+  /** Always shown, even with 0 orders (the "All …" entry). */
+  keep?: boolean;
+  /** A small coloured dot before the label (the team's own statuses). */
+  dotClass?: string;
+}
+
+/**
+ * Dynamic tabs: an entry with 0 orders is hidden, unless it is the one open now or marked `keep`.
+ * An entry whose count is not loaded yet stays (no flicker while counts load).
+ */
+export function visibleRailItems(items: RailItem[], active: string): RailItem[] {
+  return items.filter((i) => i.keep || i.key === active || i.count !== 0);
 }
 
 /**
@@ -59,7 +71,7 @@ export function StatusRail({
           </div>
         )}
         <div className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible" role="tablist" aria-orientation="vertical">
-          {items.map((i) => {
+          {visibleRailItems(items, active).map((i) => {
             const on = i.key === active;
             const hasCount = typeof i.count === "number";
             const countClass = i.alert && (i.count ?? 0) > 0 ? "ui-count-alert" : "ui-count";
@@ -84,6 +96,7 @@ export function StatusRail({
                     <span className="text-[11px] font-semibold text-[#737373]">{initialsOf(i.label)}</span>
                   )}
                 </span>
+                {i.dotClass && <span className={`h-2 w-2 shrink-0 rounded-full ${i.dotClass}`} />}
                 <span className="truncate">{i.label}</span>
                 {/* Phones: count after the label */}
                 {hasCount && <span className={`${countClass} md:hidden`}>{i.count}</span>}

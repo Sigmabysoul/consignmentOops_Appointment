@@ -98,11 +98,13 @@ describe("Undelivered and RTO", () => {
     assert.match(route, /withJuniorReview/);
   });
 
-  it("Appointment booked shows Undelivered + RTO, Undelivered shows Mark delivered + RTO", () => {
+  it("one status dropdown (In transit · Delivered · Undelivered · RTO · own statuses) replaces the buttons", () => {
     const view = read("src/components/appointment/AppointmentView.tsx");
-    assert.match(view, /subview === "booked" \|\| isUndeliveredOrder\(order\)/);
-    assert.match(view, /handleMoveOutcome\(order, "UNDELIVERED"\)/);
-    assert.match(view, /handleMoveOutcome\(order, "RTO"\)/);
+    assert.match(view, /<AppointmentStatusControl/);
+    assert.doesNotMatch(view, /handleMoveOutcome/);
+    const control = read("src/components/appointment/AppointmentStatusControl.tsx");
+    for (const v of ["in_transit", "delivered", "undelivered", "rto", "__new"]) assert.match(control, new RegExp(`value="${v}"`));
+    assert.match(control, /\/api\/orders\/\$\{orderId\}\/appointment-status/);
     const nav = read("src/components/shell/nav-config.ts");
     assert.match(nav, /appt: "undelivered"/);
     assert.match(nav, /appt: "rto"/);

@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Boxes, Lock, User, Shield, AlertCircle } from "lucide-react";
+import { Lock, User, Shield, AlertCircle } from "lucide-react";
+import { LogoMark } from "@/components/shell/LogoMark";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -42,9 +43,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen flex-col bg-white">
       {/* Top bar */}
       <header className="flex h-12 items-center gap-2.5 bg-[#1f222e] px-4 text-white">
-        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-500">
-          <Boxes className="h-4 w-4" />
-        </span>
+        <LogoMark className="h-7 w-7" />
         <span className="text-[14px] font-black tracking-tight">Logistics WorkHub</span>
       </header>
 

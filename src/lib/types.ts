@@ -96,6 +96,10 @@ export interface AppointmentOrder {
   pickupPlan?: PickupPlan | null;
   /** Junior logistics changes on this order waiting for the senior ("Needs approval"). */
   pendingApproval?: PendingApprovalSummary | null;
+  /** The team's own appointment status set on this order, if any. */
+  customStatus?: import("./appointment-status").OrderCustomStatus | null;
+  /** Who changed what and how often (Appointment desk lists). */
+  journey?: import("./appointment-status").OrderJourney | null;
   /** The active local planner trip this order is booked on ("Trip T-<n>" tag), else null. */
   localTrip?: { id: string; number: number } | null;
   /** Drawer only: the pending changes themselves. */
@@ -167,6 +171,9 @@ export interface DashboardStats {
   appointmentPodPendingCount?: number;
   appointmentUndeliveredCount?: number;
   appointmentRtoCount?: number;
+  appointmentDeliveredCount?: number;
+  /** The team's own appointment statuses, each with its order count (one tab each). */
+  appointmentCustomStatuses?: import("./appointment-status").AppointmentCustomStatus[];
   bookingCount?: number;
   /** Ready to Pickup split by planned pickup date (sidebar / dashboard / status rail). */
   bookingUnplannedCount?: number;
@@ -187,5 +194,6 @@ export interface DashboardStats {
 /** "booking" is the Ready to Pickup desk (id kept so existing links still work). */
 export type ActiveView = "dashboard" | "upcoming" | "booking" | "appointment" | "kanban" | "timeline";
 export type QuickDatePreset = "all" | "yesterday" | "today" | "tomorrow" | "this_week" | "overdue" | "unplanned" | "ro_expired";
-export type AppointmentSubview = "no_slip" | "booked" | "pod_pending" | "undelivered" | "rto";
+/** Appointment desk lists: the built-in ones, Delivered, and the team's own statuses ("custom:<id>"). */
+export type AppointmentSubview = import("./appointment-status").BuiltinApptSubview | import("./appointment-status").CustomApptSubview;
 

@@ -1,6 +1,7 @@
 /**
  * Flipkart pickup sheet: the photo Ekart sends each day listing every consignment it will pick up.
- * Each row reads  … 700100   7005676085   fk_mp_205280772   1 …  (LR · fk_mp_ + CID · boxes).
+ * Each row reads  … 700100   7005676085   fk_mp_205280772   1   30   17.1 …
+ * (LR · fk_mp_ + CID · boxes · units · weight; the weight is not used, it changes from place to place).
  * The photo is read by OCR on this server (lib/server/flipkart-pickup-sheet-ocr.ts); this module
  * turns the text into rows (voting digits across several OCR passes, since a 9 is often read as a
  * 3), matches each CID to an order and works out every change saving it would make, for the
@@ -17,6 +18,8 @@ export interface PickupSheetReading {
   lr: string;
   cid: string;
   boxes: number | null;
+  /** Units (quantity) printed after the box count. */
+  units: number | null;
 }
 
 /** A sheet row after voting across all OCR passes. */
@@ -24,6 +27,7 @@ export interface PickupSheetRow {
   cid: string;
   lr: string;
   boxes: number | null;
+  units: number | null;
   readings: number;
   lrAgreement: number;
   uncertainLrDigits: number[];
@@ -31,10 +35,15 @@ export interface PickupSheetRow {
 }
 
 /**
- * CID (Flipkart) = RO (Blinkit) = PO: the order's roPoNumber. It is matched in full and exactly,
- * never altered or guessed: a wrong match would put another order's LR and labels on this one.
+ * CID (Flipkart) = RO (Blinkit) = PO: the order's roPoNumber, never altered. A CID is matched in
+ * full and exactly; only when the photo's CID is unclear or not in the app may the app guess a
+ * near CID ("guessed"), and only when that order's boxes AND units are exactly the sheet's (a
+ * wrong match would put another order's LR and labels on this one).
  */
-export type PickupSheetMatchKind = "exact" | "none" | "ambiguous";
+export type PickupSheetMatchKind = "exact" | "guessed" | "none" | "ambiguous";
+
+/** At most this many digits may differ between the CID read and a guessed order's CID. */
+export const MAX_GUESS_DIGITS = 2;
 
 /** What the page may know about the matched order. Box labels are never sent: only their count. */
 export interface PickupSheetOrderSnapshot {
@@ -48,6 +57,9 @@ export interface PickupSheetOrderSnapshot {
   boxCount: number | null;
   /** How many child box labels the order has now. */
   labelCount: number;
+  /** Boxes / units of the whole RO (all its products), as the main app's sheet totals them. */
+  totalBoxes?: number | null;
+  totalUnits?: number | null;
 }
 
 export type PickupSheetField = "courierPartner" | "trackingId" | "childLabels";
@@ -65,6 +77,7 @@ export interface PickupSheetProposal {
   /** LR read off the sheet (the page lets the user correct it before approving). */
   lr: string;
   sheetBoxes: number | null;
+  sheetUnits: number | null;
   uncertainLrDigits: number[];
   uncertainCidDigits: number[];
   match: PickupSheetMatchKind;
@@ -97,7 +110,7 @@ export function ekartChildLabels(lr: string, boxCount: number): string[] {
   return Array.from({ length: n }, (_, i) => `${m}${String(i + 1).padStart(4, "0")}`);
 }
 
-function hamming(a: string, b: string): number {
+export function hamming(a: string, b: string): number {
   if (a.length !== b.length) return Infinity;
   let d = 0;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++;
@@ -105,8 +118,10 @@ function hamming(a: string, b: string): number {
 }
 
 // LR: 8–14 digits · separator holding the OCR'd "fk_mp_" (fk_mp, fkmp, fimp, fe_mp, fk mp, …) ·
-// CID: 7–12 digits · optional box count (1–3 digits).
-const ROW_RE = /(?<!\d)(\d{8,14})[^\d\n]{1,16}?(\d{7,12})(?!\d)(?:[^\d\n]{1,6}(\d{1,3})(?!\d))?/g;
+// CID: 7–12 digits · optional box count (1–3 digits) · optional units (whole number, not the
+// decimal weight after it).
+const ROW_RE =
+  /(?<!\d)(\d{8,14})[^\d\n]{1,16}?(\d{7,12})(?!\d)(?:[^\d\n]{1,6}(\d{1,3})(?!\d)(?:[^\d\n.,]{1,6}(\d{1,6})(?![\d.,]))?)?/g;
 
 /** The separator between LR and CID must look like the fk_mp_ prefix (at least two letters). */
 function looksLikeFkMpPrefix(sep: string): boolean {
@@ -124,7 +139,8 @@ export function parsePickupSheetText(text: string): PickupSheetReading[] {
       const sep = line.slice(m.index + m[1].length, line.indexOf(m[2], m.index + m[1].length));
       if (!looksLikeFkMpPrefix(sep)) continue;
       const boxes = m[3] ? Number(m[3]) : null;
-      out.push({ lr: m[1], cid: m[2], boxes: boxes && boxes > 0 ? boxes : null });
+      const units = m[4] ? Number(m[4]) : null;
+      out.push({ lr: m[1], cid: m[2], boxes: boxes && boxes > 0 ? boxes : null, units: units && units > 0 ? units : null });
     }
   }
   return out;
@@ -148,6 +164,13 @@ function voteDigits(values: string[]): { value: string; uncertain: number[] } {
   // A different length from some passes means the whole value is in doubt
   if (byLen.size > 1 && uncertain.length === 0 && len) uncertain.push(...Array.from({ length: len }, (_, i) => i));
   return { value, uncertain };
+}
+
+/** Most common non-null number. */
+function mostCommon(values: Array<number | null>): number | null {
+  const counts = new Map<number, number>();
+  for (const v of values) if (v) counts.set(v, (counts.get(v) || 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
 /**
@@ -178,13 +201,13 @@ export function mergePickupSheetReadings(readings: PickupSheetReading[]): Pickup
   const merged = clusters.map((c): PickupSheetRow => {
     const cid = voteDigits(c.map((r) => r.cid));
     const lr = voteDigits(c.map((r) => r.lr));
-    const boxCounts = new Map<number, number>();
-    for (const r of c) if (r.boxes) boxCounts.set(r.boxes, (boxCounts.get(r.boxes) || 0) + 1);
-    const boxes = [...boxCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+    const boxes = mostCommon(c.map((r) => r.boxes));
+    const units = mostCommon(c.map((r) => r.units ?? null));
     return {
       cid: cid.value,
       lr: lr.value,
       boxes,
+      units,
       readings: c.length,
       lrAgreement: c.filter((r) => r.lr === lr.value).length,
       uncertainLrDigits: lr.uncertain,
@@ -249,9 +272,18 @@ export function pickupSheetChanges(order: PickupSheetOrderSnapshot, lr: string, 
 export function pickupSheetWarnings(p: PickupSheetProposal, lr: string): string[] {
   const out: string[] = [];
   if (!p.order) return out;
+  if (p.match === "guessed") {
+    out.push(
+      `CID guessed: the photo reads ${p.cid}, the order is ${p.order.roPoNumber} (its ${p.sheetBoxes} box${p.sheetBoxes === 1 ? "" : "es"} and ${p.sheetUnits} units match the sheet)`
+    );
+  }
   if (lr === p.lr && p.uncertainLrDigits.length > 0) out.push("Some LR digits were hard to read: compare with the photo");
-  if (p.sheetBoxes && p.order.boxCount && p.sheetBoxes !== p.order.boxCount) {
-    out.push(`Sheet says ${p.sheetBoxes} box${p.sheetBoxes === 1 ? "" : "es"}, order has ${p.order.boxCount}`);
+  const orderBoxes = p.order.totalBoxes ?? p.order.boxCount;
+  if (p.sheetBoxes && orderBoxes && p.sheetBoxes !== orderBoxes) {
+    out.push(`Sheet says ${p.sheetBoxes} box${p.sheetBoxes === 1 ? "" : "es"}, order has ${orderBoxes}`);
+  }
+  if (p.sheetUnits && p.order.totalUnits && p.sheetUnits !== p.order.totalUnits) {
+    out.push(`Sheet says ${p.sheetUnits} units, order has ${p.order.totalUnits}`);
   }
   if (!p.order.boxCount) out.push(`Order has no box count yet: ${labelBoxCount(p.order, p.sheetBoxes)} label(s) will be made`);
   const prev = (p.order.trackingId || "").trim();
@@ -261,10 +293,62 @@ export function pickupSheetWarnings(p: PickupSheetProposal, lr: string): string[
 }
 
 /**
- * One proposal per sheet row. A row is blocked when:
- * - the CID was not read clearly (OCR passes disagreed on a digit): it is never guessed;
- * - no order has exactly this CID: "This order doesn't exist in the app", or, when it exists but
- *   is not an open Flipkart order the user may update, why (`elsewhere`: CID → reason);
+ * Guesses the order for a CID that was unclear in the photo or is not in the app: an order whose
+ * CID differs from the one read in at most MAX_GUESS_DIGITS digits (same length) AND whose boxes
+ * and units are both exactly the sheet's. Exactly one such order is a guess; none, or more than
+ * one, is not. `taken`: orders another sheet row already names exactly (never guessed for this one).
+ */
+export function guessPickupSheetCid<O extends PickupSheetOrderSnapshot>(
+  row: Pick<PickupSheetRow, "cid" | "boxes" | "units">,
+  orders: O[],
+  taken: Set<string> = new Set()
+): { kind: "guessed" | "none" | "ambiguous"; order: O | null; reason: "no-totals" | "no-match" | "several" | null } {
+  const cid = String(row.cid || "").trim();
+  if (!/^\d+$/.test(cid)) return { kind: "none", order: null, reason: "no-match" };
+  if (!row.boxes || !row.units) return { kind: "none", order: null, reason: "no-totals" };
+  const fits = orders.filter((o) => {
+    const ro = String(o.roPoNumber || "").trim();
+    return (
+      !taken.has(o.id) &&
+      /^\d+$/.test(ro) &&
+      hamming(ro, cid) <= MAX_GUESS_DIGITS &&
+      o.totalBoxes === row.boxes &&
+      o.totalUnits === row.units
+    );
+  });
+  if (fits.length === 1) return { kind: "guessed", order: fits[0], reason: null };
+  if (fits.length > 1) return { kind: "ambiguous", order: null, reason: "several" };
+  return { kind: "none", order: null, reason: "no-match" };
+}
+
+/** Is a guess still right? Same check as guessPickupSheetCid for one order (used again on save). */
+export function guessStillHolds(
+  readCid: string,
+  sheetBoxes: number | null | undefined,
+  sheetUnits: number | null | undefined,
+  order: { roPoNumber: string; totalBoxes?: number | null; totalUnits?: number | null }
+): boolean {
+  const read = String(readCid || "").trim();
+  const ro = String(order.roPoNumber || "").trim();
+  return (
+    /^\d+$/.test(read) &&
+    /^\d+$/.test(ro) &&
+    hamming(read, ro) <= MAX_GUESS_DIGITS &&
+    !!sheetBoxes &&
+    !!sheetUnits &&
+    order.totalBoxes === sheetBoxes &&
+    order.totalUnits === sheetUnits
+  );
+}
+
+/**
+ * One proposal per sheet row. Exact CIDs are matched first. A row is then guessed (see
+ * guessPickupSheetCid) when its CID was unclear in the photo, or is in no form in the app.
+ * A row is blocked when:
+ * - the CID is unclear and no single near order has the sheet's boxes and units;
+ * - no order has exactly this CID and none can be guessed: "This order doesn't exist in the app",
+ *   or, when it exists but is not an open Flipkart order the user may update, why (`elsewhere`:
+ *   CID → reason; such a CID was read right, so it is never guessed);
  * - a second row matches an order already claimed by an earlier row.
  */
 export function buildPickupSheetProposals(
@@ -272,15 +356,42 @@ export function buildPickupSheetProposals(
   orders: PickupSheetOrderSnapshot[],
   elsewhere: Map<string, string> = new Map()
 ): PickupSheetProposal[] {
+  const cidUnclear = (row: PickupSheetRow) => (row.uncertainCidDigits || []).length > 0;
+  // Pass 1: exact matches (clear CIDs only) claim their orders before any guess is made
+  const exact = rows.map((row) => (cidUnclear(row) ? null : matchPickupSheetCid(row.cid, orders)));
+  const taken = new Set<string>();
+  exact.forEach((m) => m?.order && taken.add(m.order.id));
   const claimed = new Map<string, string>();
   return rows.map((row, i) => {
-    const cidUnclear = (row.uncertainCidDigits || []).length > 0;
-    const { kind, order } = cidUnclear ? { kind: "none" as const, order: null } : matchPickupSheetCid(row.cid, orders);
+    const unclear = cidUnclear(row);
+    let kind: PickupSheetMatchKind;
+    let order: PickupSheetOrderSnapshot | null;
     let blocked: string | null = null;
-    if (cidUnclear) blocked = "CID not clear in the photo: enhance the photo and read it again (a CID is never guessed)";
-    else if (kind === "none") blocked = elsewhere.get(row.cid.trim()) || "This order doesn't exist in the app";
-    else if (kind === "ambiguous") blocked = "More than one order has this CID";
-    else if (!isValidLr(row.lr)) blocked = "LR could not be read (8–14 digits)";
+    const ex = exact[i];
+    if (ex && ex.kind !== "none") {
+      ({ kind, order } = ex);
+      if (kind === "ambiguous") blocked = "More than one order has this CID";
+    } else if (!unclear && elsewhere.has(row.cid.trim())) {
+      kind = "none";
+      order = null;
+      blocked = elsewhere.get(row.cid.trim())!;
+    } else {
+      const g = guessPickupSheetCid(row, orders, taken);
+      kind = g.kind;
+      order = g.order;
+      const totals = `${row.boxes ?? "?"} box${row.boxes === 1 ? "" : "es"} · ${row.units ?? "?"} units`;
+      if (g.kind === "ambiguous") {
+        blocked = `Several orders near this CID have the sheet's ${totals}: can't tell which. Enhance the photo and read it again`;
+      } else if (g.kind === "none") {
+        if (unclear) {
+          blocked =
+            g.reason === "no-totals"
+              ? "CID not clear in the photo and its boxes / units weren't read: enhance the photo and read it again"
+              : `CID not clear in the photo, and no order with a near CID has the sheet's ${totals}: enhance the photo and read it again`;
+        } else blocked = "This order doesn't exist in the app";
+      }
+    }
+    if (!blocked && !isValidLr(row.lr)) blocked = "LR could not be read (8–14 digits)";
     if (order && !blocked) {
       const prior = claimed.get(order.id);
       if (prior) blocked = `Same order as CID ${prior} above`;
@@ -291,6 +402,7 @@ export function buildPickupSheetProposals(
       cid: row.cid,
       lr: row.lr,
       sheetBoxes: row.boxes,
+      sheetUnits: row.units ?? null,
       uncertainLrDigits: row.uncertainLrDigits || [],
       uncertainCidDigits: row.uncertainCidDigits || [],
       match: kind,

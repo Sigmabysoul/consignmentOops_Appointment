@@ -19,6 +19,7 @@ export type CountKey =
   | "appointmentPodPendingCount"
   | "appointmentUndeliveredCount"
   | "appointmentRtoCount"
+  | "appointmentDeliveredCount"
   | "approvals";
 
 export type ShellCounts = Partial<Pick<DashboardStats, Exclude<CountKey, "approvals">>> & { approvals?: number | null };
@@ -81,6 +82,7 @@ export const NAV: NavItem[] = [
       { key: "appt-pod", label: "POD pending", target: { view: "appointment", appt: "pod_pending" }, count: "appointmentPodPendingCount", alert: true, hint: "Delivered, proof of delivery still to upload" },
       { key: "appt-undelivered", label: "Undelivered", target: { view: "appointment", appt: "undelivered" }, count: "appointmentUndeliveredCount", alert: true, hint: "Delivery failed: deliver again or send RTO" },
       { key: "appt-rto", label: "RTO", target: { view: "appointment", appt: "rto" }, count: "appointmentRtoCount", hint: "Returned to origin" },
+      { key: "appt-delivered", label: "Delivered", target: { view: "appointment", appt: "delivered" }, count: "appointmentDeliveredCount", hint: "Delivered with the POD: every order the team got delivered, and its full story" },
     ],
   },
   {
