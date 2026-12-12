@@ -6,6 +6,24 @@ registry (GHCR), and Dokploy only pulls and runs it.
 
 Image: `ghcr.io/sigmabysoul/consignmentoops_appointment` (tags: `latest` and the git commit, e.g. `:a1b2c3d`).
 
+## Easiest: GitHub builds it for you
+
+Every push to `main` runs `.github/workflows/docker-image.yml` (GitHub → Actions): GitHub builds the
+image on its own machines and pushes `ghcr.io/sigmabysoul/consignmentoops_appointment:latest` and `:<short commit>`.
+Just `git push`, wait for the green tick in Actions, then press **Deploy** in Dokploy. To have it
+redeploy by itself, add repo secrets (Settings → Secrets and variables → Actions):
+`DOKPLOY_URL`, `DOKPLOY_API_KEY`, `DOKPLOY_APP_ID`.
+
+`./scripts/ship.sh` below does the same from the laptop, for when you want to deploy without pushing.
+
+## Dokploy registry form (Settings → Registry)
+
+- Registry Name: `GitHub` (anything)
+- Username: `Sigmabysoul` (the GitHub username, not the email)
+- Password: a GitHub token (classic) with only `read:packages`
+- Image Prefix: leave empty
+- Registry URL: `ghcr.io` (hostname only; the image name goes in the app, not here)
+
 ## One-time setup on the laptop
 
 ```bash
@@ -17,9 +35,7 @@ gh auth token | docker login ghcr.io -u Sigmabysoul --password-stdin
 
 ## One-time setup in Dokploy
 
-1. **Registry login** (the image is private): Dokploy → Settings → Registry → Add registry:
-   URL `ghcr.io`, username `Sigmabysoul`, password = a GitHub token (classic) with only
-   `read:packages` (github.com → Settings → Developer settings → Personal access tokens).
+1. **Registry login** (the image is private): fill the registry form as shown above.
 2. **Switch the app to the image**: open the app → General → Provider → **Docker**.
    Docker image `ghcr.io/sigmabysoul/consignmentoops_appointment:latest`, registry = the one from step 1. Save.
    Environment variables, domains, volumes and port stay as they are.
