@@ -36,7 +36,39 @@ interface Props {
   totalPages: number;
   onPageChange: (p: number) => void;
   onOpenOrderDrawer: (order: AppointmentOrder) => void;
+  /** Which record list: Delivered (default), GRN (GRN flagged an issue) or Archived (after the GRN). */
+  variant?: "delivered" | "grn" | "archived";
 }
+
+const VARIANT_COPY = {
+  delivered: {
+    banner: "from-emerald-600 via-emerald-500 to-teal-500 border-emerald-200",
+    eyebrow: "Delivered · well done team",
+    noun: "delivered",
+    sub: "Every one of them picked up, booked, chased and delivered with its POD.",
+    empty: "No deliveries match",
+    emptyHint: "Orders land here once they are marked delivered with the POD.",
+    loading: "Loading deliveries…",
+  },
+  grn: {
+    banner: "from-rose-600 via-rose-500 to-orange-500 border-rose-200",
+    eyebrow: "GRN · issues flagged",
+    noun: "with a GRN issue",
+    sub: "Delivered, but the client's GRN flagged a shortage or damage. The main app's GRN desk resolves them.",
+    empty: "No GRN issues",
+    emptyHint: "Delivered orders whose GRN flags a shortage or damage land here.",
+    loading: "Loading GRN orders…",
+  },
+  archived: {
+    banner: "from-slate-700 via-slate-600 to-slate-500 border-slate-300",
+    eyebrow: "Archived · closed after the GRN",
+    noun: "archived",
+    sub: "Delivered and closed: the GRN came back clear or its issue was resolved. Read-only.",
+    empty: "No archived orders match",
+    emptyHint: "Orders land here once the main app archives them after the GRN.",
+    loading: "Loading archived orders…",
+  },
+} as const;
 
 function failedAttempts(o: AppointmentOrder): number {
   return (o.journey?.events || []).filter((e) => e.field === "courierStatus" && /undelivered/i.test(e.to || "")).length;
@@ -55,7 +87,8 @@ function badgesOf(o: AppointmentOrder) {
   return out;
 }
 
-export function DeliveredView({ orders, isLoading, page, totalOrders, totalPages, onPageChange, onOpenOrderDrawer }: Props) {
+export function DeliveredView({ orders, isLoading, page, totalOrders, totalPages, onPageChange, onOpenOrderDrawer, variant = "delivered" }: Props) {
+  const copy = VARIANT_COPY[variant];
   const [story, setStory] = useState<AppointmentOrder | null>(null);
 
   const pageStats = useMemo(() => {
@@ -75,18 +108,18 @@ export function DeliveredView({ orders, isLoading, page, totalOrders, totalPages
   return (
     <div className="space-y-3">
       {/* Trophy banner */}
-      <div className="relative overflow-hidden rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-600 via-emerald-500 to-teal-500 p-5 text-white shadow-sm">
+      <div className={`relative overflow-hidden rounded-xl border bg-gradient-to-br p-5 text-white shadow-sm ${copy.banner}`}>
         <Trophy className="pointer-events-none absolute -right-6 -top-6 h-40 w-40 rotate-12 text-white/10" />
         <div className="relative flex flex-wrap items-center gap-5">
           <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/30">
             <Trophy className="h-8 w-8 text-amber-200" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-100">Delivered · well done team</div>
+            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-emerald-100">{copy.eyebrow}</div>
             <div className="text-3xl font-black tabular-nums tracking-tight">
-              {totalOrders.toLocaleString("en-IN")} <span className="text-lg font-bold text-emerald-50">order{totalOrders === 1 ? "" : "s"} delivered</span>
+              {totalOrders.toLocaleString("en-IN")} <span className="text-lg font-bold text-emerald-50">order{totalOrders === 1 ? "" : "s"} {copy.noun}</span>
             </div>
-            <div className="text-[12px] text-emerald-50/90">Every one of them picked up, booked, chased and delivered with its POD.</div>
+            <div className="text-[12px] text-emerald-50/90">{copy.sub}</div>
           </div>
           <div className="grid grid-cols-3 gap-2 text-center">
             <BannerStat value={pageStats.avgDays ?? "—"} label="avg days in transit" />
@@ -112,13 +145,13 @@ export function DeliveredView({ orders, isLoading, page, totalOrders, totalPages
 
       {isLoading ? (
         <div className="ui-card flex items-center justify-center py-20 text-sm text-slate-500">
-          <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-600" /> Loading deliveries…
+          <span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-slate-200 border-t-emerald-600" /> {copy.loading}
         </div>
       ) : orders.length === 0 ? (
         <div className="ui-card ui-empty">
           <Trophy className="h-8 w-8 text-slate-300" />
-          <p className="font-medium text-slate-700">No deliveries match</p>
-          <p className="ui-muted">Orders land here once they are marked delivered with the POD.</p>
+          <p className="font-medium text-slate-700">{copy.empty}</p>
+          <p className="ui-muted">{copy.emptyHint}</p>
         </div>
       ) : (
         <div className="grid gap-3 xl:grid-cols-2">
@@ -131,7 +164,7 @@ export function DeliveredView({ orders, isLoading, page, totalOrders, totalPages
       {totalOrders > 0 && (
         <div className="ui-card flex items-center justify-between gap-3 px-4 py-2.5 text-xs text-slate-600">
           <div className="tabular-nums">
-            Page <b className="text-slate-900">{page}</b> of <b className="text-slate-900">{totalPages}</b> · {totalOrders} delivered
+            Page <b className="text-slate-900">{page}</b> of <b className="text-slate-900">{totalPages}</b> · {totalOrders} {copy.noun}
           </div>
           <div className="flex gap-1.5">
             <button type="button" disabled={page <= 1} onClick={() => onPageChange(page - 1)} className="ui-btn-secondary ui-btn-sm">

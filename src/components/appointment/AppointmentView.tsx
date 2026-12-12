@@ -265,6 +265,8 @@ export function AppointmentView({
                           ? "No undelivered orders"
                           : subview === "rto"
                           ? "No RTO orders"
+                          : subview === "all"
+                          ? "No orders in transit"
                           : subview.startsWith("custom:")
                           ? "No orders with this status"
                           : "No booked appointments"}
@@ -278,6 +280,8 @@ export function AppointmentView({
                           ? "Orders set to Undelivered with the status dropdown when the delivery failed."
                           : subview === "rto"
                           ? "Orders returned to origin are listed here."
+                          : subview === "all"
+                          ? "Every picked-up order that is not delivered yet shows here, whatever its status tab."
                           : subview.startsWith("custom:")
                           ? "Pick this status in an order's status dropdown to move it here."
                           : "Orders move here once an appointment date is entered or a slip is uploaded (the slip is optional)."}

@@ -76,7 +76,7 @@ export function getDeskDateConfig(view: ActiveView | undefined, appt: Appointmen
       dateTypes: [{ value: "actualPickupDate", label: "Picked up on" }],
     };
   }
-  if (view === "appointment" && appt === "delivered") {
+  if (view === "appointment" && (appt === "delivered" || appt === "grn" || appt === "archived")) {
     return {
       basis: "delivery date",
       overdueLabel: "Delivered before today",

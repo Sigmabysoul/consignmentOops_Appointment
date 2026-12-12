@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { GripVertical } from "lucide-react";
 
 export interface RailItem {
   key: string;
@@ -13,6 +14,22 @@ export interface RailItem {
   keep?: boolean;
   /** A small coloured dot before the label (the team's own statuses). */
   dotClass?: string;
+  /** Can be dragged to a new place among the other movable entries (the team's own statuses). */
+  movable?: boolean;
+}
+
+/**
+ * The movable keys after dropping `dragged` on `target`: it takes the target's place (dragging
+ * down lands after it, dragging up before it). Null when nothing changes.
+ */
+export function reorderMovableKeys(items: RailItem[], dragged: string, target: string): string[] | null {
+  const keys = items.filter((i) => i.movable).map((i) => i.key);
+  const from = keys.indexOf(dragged);
+  const to = keys.indexOf(target);
+  if (from < 0 || to < 0 || from === to) return null;
+  const next = keys.filter((k) => k !== dragged);
+  next.splice(to, 0, dragged);
+  return next;
 }
 
 /**
@@ -33,13 +50,18 @@ export function StatusRail({
   active,
   onSelect,
   footer,
+  onReorder,
 }: {
   title?: string;
   items: RailItem[];
   active: string;
   onSelect: (key: string) => void;
   footer?: React.ReactNode;
+  /** Movable entries dropped in a new order: their keys, first to last. */
+  onReorder?: (keys: string[]) => void;
 }) {
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [overKey, setOverKey] = useState<string | null>(null);
   // Desktop: collapsed to a narrow strip that opens over the page on hover, like the main sidebar.
   // Phones: the horizontal tab strip as before.
   const [hovered, setHovered] = useState(false);
@@ -75,18 +97,54 @@ export function StatusRail({
             const on = i.key === active;
             const hasCount = typeof i.count === "number";
             const countClass = i.alert && (i.count ?? 0) > 0 ? "ui-count-alert" : "ui-count";
+            const canDrag = Boolean(onReorder && i.movable);
+            const dropHere = canDrag && dragKey !== null && overKey === i.key && dragKey !== i.key;
             return (
               <button
                 key={i.key}
+                draggable={canDrag}
+                onDragStart={
+                  canDrag
+                    ? (e) => {
+                        setDragKey(i.key);
+                        e.dataTransfer.effectAllowed = "move";
+                        e.dataTransfer.setData("text/plain", i.key);
+                      }
+                    : undefined
+                }
+                onDragOver={
+                  canDrag && dragKey
+                    ? (e) => {
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        if (overKey !== i.key) setOverKey(i.key);
+                      }
+                    : undefined
+                }
+                onDrop={
+                  canDrag && dragKey
+                    ? (e) => {
+                        e.preventDefault();
+                        const next = reorderMovableKeys(items, dragKey, i.key);
+                        setDragKey(null);
+                        setOverKey(null);
+                        if (next) onReorder!(next);
+                      }
+                    : undefined
+                }
+                onDragEnd={() => {
+                  setDragKey(null);
+                  setOverKey(null);
+                }}
                 type="button"
                 role="tab"
                 aria-selected={on}
                 aria-label={i.label}
                 title={open ? i.hint : `${i.label}${hasCount ? ` (${i.count})` : ""}${i.hint ? ` · ${i.hint}` : ""}`}
                 onClick={() => onSelect(i.key)}
-                className={`flex h-9 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg px-3 text-left text-[13.5px] transition-colors md:w-full md:px-1.5 ${
+                className={`group flex h-9 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg px-3 text-left text-[13.5px] transition-colors md:w-full md:px-1.5 ${
                   on ? "bg-brand-100 font-medium text-[#121212]" : "text-[#2b2b2b] hover:bg-[#f5f5f7]"
-                }`}
+                } ${dragKey === i.key ? "opacity-40" : ""} ${dropHere ? "ring-2 ring-brand-400" : ""}`}
               >
                 {/* Fixed badge slot: the count (or the label's initials) is what the narrow strip shows */}
                 <span className="hidden w-8 shrink-0 justify-center md:flex">
@@ -98,6 +156,12 @@ export function StatusRail({
                 </span>
                 {i.dotClass && <span className={`h-2 w-2 shrink-0 rounded-full ${i.dotClass}`} />}
                 <span className="truncate">{i.label}</span>
+                {canDrag && (
+                  <GripVertical
+                    aria-hidden
+                    className="ml-auto hidden h-3.5 w-3.5 shrink-0 cursor-grab text-[#a3a3a3] opacity-0 transition-opacity group-hover:opacity-100 md:block"
+                  />
+                )}
                 {/* Phones: count after the label */}
                 {hasCount && <span className={`${countClass} md:hidden`}>{i.count}</span>}
               </button>

@@ -3,7 +3,7 @@ import { canSeeOrder } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { getPodRecord } from "@/lib/pod";
-import { isVisibleInAppointmentApp } from "@/lib/order-filters";
+import { isReadableInAppointmentApp } from "@/lib/order-filters";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     select: { customData: true, status: true, courierStatus: true, isDeleted: true, isArchived: true, channel: true },
   });
   // Same visibility rule as every other route: hidden (draft / cancelled / archived / deleted) → 404
-  if (!order || !isVisibleInAppointmentApp(order) || !canSeeOrder(user, order.channel)) return new NextResponse("Not Found", { status: 404 });
+  if (!order || !isReadableInAppointmentApp(order) || !canSeeOrder(user, order.channel)) return new NextResponse("Not Found", { status: 404 });
   const pod = getPodRecord(order.customData);
   if (!pod) return new NextResponse("No POD on file", { status: 404 });
 

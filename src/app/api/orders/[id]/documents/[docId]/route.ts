@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { canSeeOrder } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { isVisibleInAppointmentApp } from "@/lib/order-filters";
+import { isReadableInAppointmentApp } from "@/lib/order-filters";
 import { fileExtension, safeFileName, slotForDocType } from "@/lib/order-documents";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     where: { id },
     select: { status: true, courierStatus: true, isDeleted: true, isArchived: true, customData: true, channel: true },
   });
-  if (!order || !isVisibleInAppointmentApp(order) || !canSeeOrder(user, order.channel)) return new NextResponse("Not Found", { status: 404 });
+  if (!order || !isReadableInAppointmentApp(order) || !canSeeOrder(user, order.channel)) return new NextResponse("Not Found", { status: 404 });
 
   const doc = await db.orderDocument.findUnique({
     where: { id: docId },

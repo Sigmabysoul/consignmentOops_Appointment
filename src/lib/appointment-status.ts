@@ -12,7 +12,12 @@
 
 export const CUSTOM_STATUS_PREFIX = "custom:";
 
-export const BUILTIN_APPT_SUBVIEWS = ["no_slip", "booked", "pod_pending", "undelivered", "rto", "delivered"] as const;
+export const BUILTIN_APPT_SUBVIEWS = ["all", "no_slip", "booked", "pod_pending", "undelivered", "rto", "delivered", "grn", "archived"] as const;
+/** Read-only record lists (shown with the Delivered layout, not the action rows). */
+export const RECORD_APPT_SUBVIEWS = ["delivered", "grn", "archived"] as const;
+export function isRecordSubview(v: unknown): boolean {
+  return (RECORD_APPT_SUBVIEWS as readonly string[]).includes(String(v));
+}
 export type BuiltinApptSubview = (typeof BUILTIN_APPT_SUBVIEWS)[number];
 export type CustomApptSubview = `custom:${string}`;
 
@@ -87,7 +92,7 @@ export function validateStatusLabel(label: unknown): string | null {
   const s = String(label ?? "").trim();
   if (s.length < 2) return "Give the status a name (at least 2 letters)";
   if (s.length > 40) return "Keep the name under 40 letters";
-  const reserved = ["in transit", "delivered", "undelivered", "rto", "pod pending", "not booked", "appointment booked"];
+  const reserved = ["in transit", "delivered", "undelivered", "rto", "pod pending", "not booked", "appointment booked", "all", "all data", "grn", "archived"];
   if (reserved.includes(s.toLowerCase())) return `"${s}" is already a built-in status`;
   return null;
 }

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { canManageLabels, canSeeOrder, type PermissionHolder } from "@/lib/permissions";
 import { getSessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { isVisibleInAppointmentApp } from "@/lib/order-filters";
+import { isReadableInAppointmentApp, isVisibleInAppointmentApp } from "@/lib/order-filters";
 import {
   DOCUMENT_SLOTS,
   courierLabelSlotFor,
@@ -25,7 +25,7 @@ import { withJuniorReview } from "@/lib/junior-review-route";
 
 export const dynamic = "force-dynamic";
 
-async function loadVisibleOrder(id: string, user: PermissionHolder) {
+async function loadVisibleOrder(id: string, user: PermissionHolder, readOnly = false) {
   const order = await db.consignmentOrder.findUnique({
     where: { id },
     select: {
@@ -40,7 +40,7 @@ async function loadVisibleOrder(id: string, user: PermissionHolder) {
       customData: true,
     },
   });
-  return order && isVisibleInAppointmentApp(order) && canSeeOrder(user, order.channel) ? order : null;
+  return order && (readOnly ? isReadableInAppointmentApp(order) : isVisibleInAppointmentApp(order)) && canSeeOrder(user, order.channel) ? order : null;
 }
 
 function toView(orderId: string, doc: { id: string; docType: string; fileName: string; fileUrl: string; fileSize: number | null; createdAt: Date; uploadedByName: string | null; blob: { documentId: string } | null }): OrderDocumentView | null {
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!user.isLogisticsAuthorized) return NextResponse.json({ error: "Forbidden: Access restricted" }, { status: 403 });
 
     const { id } = await params;
-    const order = await loadVisibleOrder(id, user);
+    const order = await loadVisibleOrder(id, user, true);
     if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
     // An invoice uploaded in the main app is read here once, so the booking desk has its value.

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { BoxDimensionGroup, formatCbm, formatTabSeparatedBoxRow, summarizeCartons } from "@/lib/dimension-helper";
+import { BoxDimensionGroup, formatCbm, groupWeightPerBoxKg, summarizeCartons } from "@/lib/dimension-helper";
 import { formatDecimalNumber } from "@/lib/courier-defaults";
 import { Copy, Check, Layers, ArrowRight, ChevronRight, AlertTriangle, X } from "lucide-react";
 
@@ -16,6 +16,57 @@ interface BoxDimensionCopyHelperProps {
 }
 
 type CopyField = "boxCount" | "lengthCm" | "widthCm" | "heightCm" | "weightKg";
+
+/** One row of the dialog: a box size with the TOTAL weight of all its boxes (weightKg = total). */
+export type DisplayBoxGroup = BoxDimensionGroup & { mergedRows: number };
+
+/**
+ * Rows of the same L×B×H are combined into one: each row's total (boxes × its own per-box weight)
+ * is worked out first, then the totals are added. weightKg on the result is the group's TOTAL weight.
+ */
+export function toDisplayGroups(groups: BoxDimensionGroup[]): DisplayBoxGroup[] {
+  const order: string[] = [];
+  const byKey = new Map<string, { sources: BoxDimensionGroup[]; boxCount: number; centi: number | null }>();
+  (groups || []).forEach((g, i) => {
+    const hasDims = g.lengthCm !== null && g.widthCm !== null && g.heightCm !== null;
+    const key = hasDims ? `${g.lengthCm}x${g.widthCm}x${g.heightCm}` : `nodims-${i}`;
+    // This row's own total first: its stored total, else boxes × its per-box weight
+    const perBox = groupWeightPerBoxKg(g);
+    const rowTotal =
+      typeof g.totalWeightKg === "number" ? g.totalWeightKg : perBox !== null ? perBox * (g.boxCount || 0) : null;
+    const rowCenti = rowTotal !== null ? Math.round(rowTotal * 100) : null;
+    const cur = byKey.get(key);
+    if (cur) {
+      cur.sources.push(g);
+      cur.boxCount += g.boxCount;
+      cur.centi = cur.centi !== null && rowCenti !== null ? cur.centi + rowCenti : null;
+    } else {
+      order.push(key);
+      byKey.set(key, { sources: [g], boxCount: g.boxCount, centi: rowCenti });
+    }
+  });
+  return order.map((key) => {
+    const { sources, boxCount, centi } = byKey.get(key)!;
+    const first = sources[0];
+    const total = centi !== null ? centi / 100 : null;
+    return {
+      ...first,
+      id: `size-${key}`,
+      key,
+      boxCount,
+      weightKg: total,
+      totalWeightKg: total,
+      weightPerBoxKg: null,
+      isRemainder: sources.length === 1 ? first.isRemainder : false,
+      mergedRows: sources.length,
+    };
+  });
+}
+
+/** "69x32x42" */
+const dimText = (g: BoxDimensionGroup) => `${g.lengthCm || 0}x${g.widthCm || 0}x${g.heightCm || 0}`;
+/** Total weight of the group, 2 dp ("" when not known). */
+const totalWtText = (g: BoxDimensionGroup) => (typeof g.weightKg === "number" ? g.weightKg.toFixed(2) : "");
 
 /** Visual state of a copy target: just copied (green), next in the auto-advance sequence (violet ring), idle. */
 function chipState(copied: boolean, next: boolean) {
@@ -63,11 +114,13 @@ function CopyTextButton({
 }
 
 export function BoxDimensionCopyHelper({
-  groups,
+  groups: rawGroups,
   compact = false,
   wide = false,
   orderNumber,
 }: BoxDimensionCopyHelperProps) {
+  // One row per box size, with the total weight of its boxes
+  const groups = React.useMemo(() => toDisplayGroups(rawGroups || []), [rawGroups]);
   // Table cell: the per-size dimensions open in a popup (not an inline dropdown).
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
@@ -146,20 +199,23 @@ export function BoxDimensionCopyHelper({
   };
 
   const handleCopyRowTsv = (group: BoxDimensionGroup) => {
-    const tsv = formatTabSeparatedBoxRow(group);
+    // Count \t L \t B \t H \t TOTAL weight of the group (kg)
+    const tsv = `${group.boxCount || 1}\t${group.lengthCm ?? ""}\t${group.widthCm ?? ""}\t${group.heightCm ?? ""}\t${totalWtText(group)}`;
     copyToClipboard(tsv, `${group.id}-tsv`);
   };
 
   /** "19 × 40x30x25": one size per line for "Copy all". */
-  const dimLine = (g: BoxDimensionGroup) => `${g.boxCount} × ${g.lengthCm ?? "?"}x${g.widthCm ?? "?"}x${g.heightCm ?? "?"}`;
+  const dimLine = (g: BoxDimensionGroup) =>
+    `${g.boxCount} × ${g.lengthCm ?? "?"}x${g.widthCm ?? "?"}x${g.heightCm ?? "?"}${totalWtText(g) ? ` - ${totalWtText(g)} kg` : ""}`;
 
+  /** "69x32x42 - 18.62 kg": the size and the total weight of the group. */
   const handleCopyDimString = (group: BoxDimensionGroup) => {
-    const dim = `${group.lengthCm || 0}x${group.widthCm || 0}x${group.heightCm || 0}`;
-    copyToClipboard(dim, `${group.id}-dim`);
+    const wt = totalWtText(group);
+    copyToClipboard(wt ? `${dimText(group)} - ${wt} kg` : dimText(group), `${group.id}-dim`);
   };
 
-  // Order total (exact 2 dp, = the order's weightKg): rows show the weight of ONE box.
-  const summary = summarizeCartons(groups || []);
+  // Order total (exact 2 dp, = the order's weightKg), from the original rows
+  const summary = summarizeCartons(rawGroups || []);
 
   if (!groups || groups.length === 0) {
     return (
@@ -197,7 +253,7 @@ export function BoxDimensionCopyHelper({
             { field: "heightCm", label: `4. Height (${group.dimensionUnit})`, display: group.heightCm ?? "-", value: group.heightCm },
             {
               field: "weightKg",
-              label: `5. Wt/box (${group.weightUnit})`,
+              label: `5. Total wt (${group.weightUnit})`,
               display: group.weightKg !== null ? formatDecimalNumber(group.weightKg) : "-",
               value: group.weightKg !== null ? formatDecimalNumber(group.weightKg) : "",
             },
@@ -218,6 +274,14 @@ export function BoxDimensionCopyHelper({
                   <span className="text-sm font-semibold tabular-nums text-slate-900">
                     {group.boxCount} box{group.boxCount > 1 ? "es" : ""}
                   </span>
+                  {group.mergedRows > 1 && (
+                    <span
+                      className="rounded bg-violet-50 px-1.5 py-px text-[11px] font-medium text-violet-700"
+                      title="Rows of this size with different weights per box: each row's total was worked out, then added"
+                    >
+                      {group.mergedRows} rows combined
+                    </span>
+                  )}
                   {group.isRemainder && (
                     <span className="rounded bg-slate-100 px-1.5 py-px text-[11px] font-medium text-slate-600">Remainder</span>
                   )}
@@ -227,7 +291,7 @@ export function BoxDimensionCopyHelper({
                   <CopyTextButton
                     copied={copiedKey === dimKey}
                     onClick={() => handleCopyDimString(group)}
-                    title="Copy dimension string e.g. 23x40x25"
+                    title="Copy the size and the group's total weight, e.g. 23x40x25 - 18.62 kg"
                     label="Copy string"
                     copiedLabel="Copied"
                   />
@@ -267,7 +331,7 @@ export function BoxDimensionCopyHelper({
         })}
       </div>
 
-      {/* Order totals (weights above are per box) */}
+      {/* Order totals (weights above are per group) */}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-slate-100 bg-slate-50 px-4 py-2.5">
         <span className="text-xs font-semibold tabular-nums text-slate-800">
           Total: {summary.totalBoxes} box{summary.totalBoxes === 1 ? "" : "es"}
@@ -275,8 +339,8 @@ export function BoxDimensionCopyHelper({
           {summary.totalCbm !== null ? ` · ${formatCbm(summary.totalCbm)}` : ""}
         </span>
         <span className="ui-muted">
-          Weights shown are per box. Rows of the same size can differ by 0.01 kg so the boxes add up to
-          the exact order total.
+          Weights shown are the total for each group of boxes. Sizes that repeat are combined into one
+          group: each row's weight is worked out first, then added.
         </span>
       </div>
 

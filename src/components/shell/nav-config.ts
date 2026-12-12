@@ -20,6 +20,8 @@ export type CountKey =
   | "appointmentUndeliveredCount"
   | "appointmentRtoCount"
   | "appointmentDeliveredCount"
+  | "appointmentGrnCount"
+  | "appointmentArchivedCount"
   | "approvals";
 
 export type ShellCounts = Partial<Pick<DashboardStats, Exclude<CountKey, "approvals">>> & { approvals?: number | null };
@@ -77,12 +79,15 @@ export const NAV: NavItem[] = [
     label: "In Transit",
     icon: "calendar",
     children: [
+      { key: "appt-all", label: "All data", target: { view: "appointment", appt: "all" }, count: "appointmentCount", hint: "Every in-transit order, whatever its status (delivered left out)" },
       { key: "appt-no-slip", label: "Not booked", target: { view: "appointment", appt: "no_slip" }, count: "appointmentNoSlipCount", alert: true, hint: "Picked up, no appointment date or slip yet" },
       { key: "appt-booked", label: "Appointment booked", target: { view: "appointment", appt: "booked" }, count: "appointmentBookedCount", hint: "Appointment date entered or slip on file (slip optional)" },
       { key: "appt-pod", label: "POD pending", target: { view: "appointment", appt: "pod_pending" }, count: "appointmentPodPendingCount", alert: true, hint: "Delivered, proof of delivery still to upload" },
       { key: "appt-undelivered", label: "Undelivered", target: { view: "appointment", appt: "undelivered" }, count: "appointmentUndeliveredCount", alert: true, hint: "Delivery failed: deliver again or send RTO" },
       { key: "appt-rto", label: "RTO", target: { view: "appointment", appt: "rto" }, count: "appointmentRtoCount", hint: "Returned to origin" },
       { key: "appt-delivered", label: "Delivered", target: { view: "appointment", appt: "delivered" }, count: "appointmentDeliveredCount", hint: "Delivered with the POD: every order the team got delivered, and its full story" },
+      { key: "appt-grn", label: "GRN", target: { view: "appointment", appt: "grn" }, count: "appointmentGrnCount", alert: true, hint: "Delivered, the GRN flagged an issue (shortage / damage)" },
+      { key: "appt-archived", label: "Archived", target: { view: "appointment", appt: "archived" }, count: "appointmentArchivedCount", hint: "Archived after the GRN (clear or resolved)" },
     ],
   },
   {

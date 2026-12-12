@@ -44,6 +44,20 @@ export function isVisibleInAppointmentApp(order: {
   return true;
 }
 
+/**
+ * Read-only access (details, documents, POD): every visible order, plus the post-GRN archive the
+ * In-Transit desk's Archived tab lists. Changes still use isVisibleInAppointmentApp.
+ */
+export function isReadableInAppointmentApp(order: {
+  status?: string | null;
+  courierStatus?: string | null;
+  isDeleted?: boolean | null;
+  isArchived?: boolean | null;
+} | null | undefined): boolean {
+  if (isVisibleInAppointmentApp(order)) return true;
+  return Boolean(order && !order.isDeleted && ["archive", "archived"].includes(String(order.status || "").toLowerCase()));
+}
+
 /*
  * Shared status lists. The Prisma conditions below and the pure predicates further down use the
  * SAME arrays with the SAME exact-match semantics, so a list row and a loaded order can never be
@@ -229,7 +243,26 @@ export const APPOINTMENT_HAS_SLIP_CONDITION: Prisma.ConsignmentOrderWhereInput =
 export const APPOINTMENT_NOT_BOOKED_CONDITION = APPOINTMENT_NO_SLIP_CONDITION;
 export const APPOINTMENT_BOOKED_CONDITION = APPOINTMENT_HAS_SLIP_CONDITION;
 
-export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked", "pod_pending", "undelivered", "rto", "delivered"] as const;
+/**
+ * Appointment desk: GRN (the main app's GRN Issue tab: delivered, the client's GRN flagged a
+ * shortage / damage). Not limited to in-transit orders, like Delivered.
+ */
+export const GRN_TAB_STATUSES = [...GRN_ISSUE_STATUSES, "Shortage", "Damaged"];
+export const APPOINTMENT_GRN_CONDITION: Prisma.ConsignmentOrderWhereInput = {
+  OR: [{ status: { in: GRN_TAB_STATUSES, mode: "insensitive" } }, { courierStatus: { in: GRN_ISSUE_STATUSES } }],
+};
+/**
+ * Appointment desk: Archived. Orders the main app archived after the GRN (clear or resolved):
+ * status "Archive". Cancelled / rejected orders never shipped, so they are left out. These rows are
+ * hidden everywhere else in this app (APPOINTMENT_APP_VISIBILITY), so this list has its own base.
+ */
+export const ARCHIVED_TAB_STATUSES = ["Archive", "archive", "ARCHIVE", "Archived", "archived", "ARCHIVED"];
+export const APPOINTMENT_ARCHIVED_VISIBILITY: Prisma.ConsignmentOrderWhereInput[] = [
+  { OR: [{ isDeleted: false }, { isDeleted: null }] },
+  { status: { in: ARCHIVED_TAB_STATUSES } },
+];
+
+export const APPOINTMENT_SUBVIEWS = ["all", "no_slip", "booked", "pod_pending", "undelivered", "rto", "delivered", "grn", "archived"] as const;
 
 /**
  * The where-condition of one Appointment desk list (built-in lists; custom statuses and Delivered
@@ -239,6 +272,8 @@ export const APPOINTMENT_SUBVIEWS = ["no_slip", "booked", "pod_pending", "undeli
 export function appointmentSubviewCondition(view: AppointmentSubview, customOrderIds: string[] = []): Prisma.ConsignmentOrderWhereInput {
   const noCustom = customOrderIds.length ? [{ id: { notIn: customOrderIds } }] : [];
   switch (view) {
+    case "all": return {}; // every in-transit order (custom statuses included), none delivered
+    case "grn": return APPOINTMENT_GRN_CONDITION;
     case "no_slip": return { AND: [APPOINTMENT_NO_SLIP_CONDITION, ...noCustom] };
     case "delivered": return APPOINTMENT_DELIVERED_CONDITION;
     case "booked": return { AND: [APPOINTMENT_HAS_SLIP_CONDITION, ...noCustom] };

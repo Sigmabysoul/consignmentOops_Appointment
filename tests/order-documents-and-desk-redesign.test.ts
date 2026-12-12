@@ -55,7 +55,8 @@ describe("Documents API", () => {
   const file = read("src/app/api/orders/[id]/documents/[docId]/route.ts");
   it("both routes hide orders the app may not show", () => {
     assert.ok(list.includes("isVisibleInAppointmentApp("));
-    assert.ok(file.includes("isVisibleInAppointmentApp("));
+    // Serving a file is read-only: post-GRN archives (Archived tab) may open, hidden orders never
+    assert.ok(file.includes("isReadableInAppointmentApp("));
     assert.ok(file.includes("doc.orderId !== id"), "a document is only served for its own order");
   });
   it("POD is never uploaded here (Mark Delivered owns it)", () => {

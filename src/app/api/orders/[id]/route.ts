@@ -1,6 +1,7 @@
 import { canSeeOrder, canOverride } from "@/lib/permissions";
 import { dimensionPatchRefusal, appointmentAfterExpiryWarning } from "@/lib/order-patch-guards";
 import {
+  isReadableInAppointmentApp,
   isVisibleInAppointmentApp,
   evaluateStatusPatch,
   isClosedOrder,
@@ -65,7 +66,7 @@ export async function GET(
     ]);
     const pickupPlan = order ? (await getPickupPlansMap([id])).get(id) ?? null : null;
 
-    if (!order || !isVisibleInAppointmentApp(order) || !canSeeOrder(user, order.channel)) {
+    if (!order || !isReadableInAppointmentApp(order) || !canSeeOrder(user, order.channel)) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
     }
 

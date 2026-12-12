@@ -12,6 +12,8 @@ import {
   UPCOMING_FILTER_CONDITIONS,
   APPOINTMENT_FILTER_CONDITIONS,
   APPOINTMENT_DELIVERED_CONDITION,
+  APPOINTMENT_GRN_CONDITION,
+  APPOINTMENT_ARCHIVED_VISIBILITY,
   APPOINTMENT_OPEN_CONDITION,
   appointmentSubviewCondition,
   type AppointmentSubview,
@@ -106,6 +108,15 @@ export async function GET(req: NextRequest) {
       if (apptView === "delivered") {
         // The team's delivered record: every delivered order, not only in-transit ones
         whereConditions.AND.push(APPOINTMENT_DELIVERED_CONDITION);
+      } else if (apptView === "grn") {
+        // GRN: delivered orders whose GRN flagged an issue (the main app's GRN Issue tab)
+        whereConditions.AND.push(APPOINTMENT_GRN_CONDITION);
+      } else if (apptView === "archived") {
+        // Archived after the GRN: hidden by the usual visibility, so this list swaps its base
+        whereConditions.AND = [...APPOINTMENT_ARCHIVED_VISIBILITY, channelScopeWhere(user)];
+      } else if (apptView === "all") {
+        // All data: every in-transit order whatever its tab (custom statuses too), none delivered
+        whereConditions.AND.push(...APPOINTMENT_FILTER_CONDITIONS);
       } else {
         const customIndex = await getCustomStatusIndex();
         whereConditions.AND.push(...APPOINTMENT_FILTER_CONDITIONS);
@@ -215,7 +226,7 @@ export async function GET(req: NextRequest) {
         whereConditions.AND.push({ [dateType]: customRange });
       }
     } else if (tab === "appointment") {
-      if (apptView === "pod_pending" || apptView === "delivered") {
+      if (apptView === "pod_pending" || apptView === "delivered" || apptView === "grn" || apptView === "archived") {
         // Works on the delivery date entered when it was marked delivered
         if (quickRange) whereConditions.AND.push({ deliveryDate: quickRange });
         else if (quickDate === "overdue") whereConditions.AND.push({ deliveryDate: { lt: w.todayStart } });

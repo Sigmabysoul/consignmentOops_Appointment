@@ -13,7 +13,7 @@ import { AppointmentView } from "@/components/appointment/AppointmentView";
 import { UpcomingView } from "@/components/upcoming/UpcomingView";
 import { DeliveredView } from "@/components/appointment/DeliveredView";
 import { ChannelBadge } from "@/components/ui/ChannelBadge";
-import { colorClasses } from "@/lib/appointment-status";
+import { colorClasses, isRecordSubview } from "@/lib/appointment-status";
 import { isSameTab, type OrderLocation } from "@/lib/order-location";
 import { getDeskDateConfig } from "@/components/toolbar/FilterToolbar";
 import { KanbanView } from "@/components/views/KanbanView";
@@ -596,7 +596,27 @@ export default function AppointmentDashboard() {
   };
 
   // The status list on the left of a desk (reference panel: "Pending AWB · Ready to ship · …")
-  const rail: { title: string; items: RailItem[]; active: string; onSelect: (key: string) => void; footer?: string } | null =
+  // The team's own status tabs dragged into a new order: shown at once, saved for everyone
+  const reorderCustomStatuses = async (keys: string[]) => {
+    const ids = keys.map((k) => k.replace(/^custom:/, ""));
+    const before = stats?.appointmentCustomStatuses || [];
+    const byId = new Map(before.map((st) => [st.id, st]));
+    const next = ids.map((id) => byId.get(id)).filter(Boolean).map((st, position) => ({ ...st!, position }));
+    setStats((s) => (s ? { ...s, appointmentCustomStatuses: next } : s));
+    try {
+      const res = await fetch("/api/appointment-statuses", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order: ids }),
+      });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({})))?.error || "Could not save the new order");
+    } catch (err: any) {
+      setStats((s) => (s ? { ...s, appointmentCustomStatuses: before } : s));
+      showToast(err?.message || "Could not save the new order", "error");
+    }
+  };
+
+  const rail: { title: string; items: RailItem[]; active: string; onSelect: (key: string) => void; footer?: string; onReorder?: (keys: string[]) => void } | null =
     activeView === "booking"
       ? {
           title: "Pickup status",
@@ -618,11 +638,13 @@ export default function AppointmentDashboard() {
       ? {
           title: "Appointment status",
           active: apptView,
+          onReorder: reorderCustomStatuses,
           onSelect: (k) => {
             setApptView(k as AppointmentSubview);
             setPage(1);
           },
           items: [
+            { key: "all", label: "All data", count: stats?.appointmentCount, keep: true, hint: "Every in-transit order, whatever its status (delivered left out)" },
             { key: "no_slip", label: "Not booked", count: stats?.appointmentNoSlipCount, alert: true, hint: "Picked up, no appointment date and no slip yet" },
             { key: "booked", label: "Appointment booked", count: stats?.appointmentBookedCount },
             { key: "pod_pending", label: "POD pending", count: stats?.appointmentPodPendingCount, alert: true, hint: "Delivered, POD still to upload" },
@@ -634,11 +656,14 @@ export default function AppointmentDashboard() {
               label: st.label,
               count: st.count,
               dotClass: colorClasses(st.color).dot,
-              hint: "Your own status: set it from an order's status dropdown",
+              movable: true,
+              hint: "Your own status: set it from an order's status dropdown. Drag to reorder.",
             })),
             { key: "delivered", label: "Delivered", count: stats?.appointmentDeliveredCount, hint: "Every order delivered with its POD, and its full story" },
+            { key: "grn", label: "GRN", count: stats?.appointmentGrnCount, alert: true, hint: "Delivered, the GRN flagged an issue (shortage / damage)" },
+            { key: "archived", label: "Archived", count: stats?.appointmentArchivedCount, keep: true, hint: "Archived after the GRN (clear or resolved)" },
           ],
-          footer: "Pick a status in an order's status dropdown to move it to that tab; \"Create new status\" there adds a tab. Tabs with no orders are hidden.",
+          footer: "Pick a status in an order's status dropdown to move it to that tab; \"Create new status\" there adds a tab. Drag your own tabs to reorder them. Tabs with no orders are hidden.",
         }
       : activeView === "upcoming"
       ? {
@@ -788,7 +813,7 @@ export default function AppointmentDashboard() {
             />
           )}
           <div className="flex flex-col md:flex-row">
-            {rail && <StatusRail title={rail.title} items={rail.items} active={rail.active} onSelect={rail.onSelect} footer={rail.footer} />}
+            {rail && <StatusRail title={rail.title} items={rail.items} active={rail.active} onSelect={rail.onSelect} footer={rail.footer} onReorder={rail.onReorder} />}
             <div className="flex min-w-0 flex-1 flex-col gap-3 bg-[#fbfbfc] p-3">
               {toolbar}
 
@@ -838,8 +863,9 @@ export default function AppointmentDashboard() {
               )}
 
               {/* Delivered: the team's record, every delivery with its story */}
-              {activeView === "appointment" && apptView === "delivered" && (
+              {activeView === "appointment" && isRecordSubview(apptView) && (
                 <DeliveredView
+                  variant={apptView as "delivered" | "grn" | "archived"}
                   orders={orders}
                   isLoading={isLoadingOrders}
                   page={page}
@@ -851,7 +877,7 @@ export default function AppointmentDashboard() {
               )}
 
               {/* Appointments: picked-up orders (not booked / booked / POD pending, chosen in the status list) */}
-              {activeView === "appointment" && apptView !== "delivered" && (
+              {activeView === "appointment" && !isRecordSubview(apptView) && (
                 <AppointmentView
                   orders={orders}
                   isLoading={isLoadingOrders}
@@ -1037,7 +1063,7 @@ export default function AppointmentDashboard() {
 
 function defaultSortFor(view: ActiveView, appt: AppointmentSubview): string {
   if (view === "upcoming") return "pickupDate";
-  if (view === "appointment" && appt === "delivered") return "deliveryDate";
+  if (view === "appointment" && (appt === "delivered" || appt === "grn" || appt === "archived")) return "deliveryDate";
   return "createdAt";
 }
 

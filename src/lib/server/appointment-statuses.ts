@@ -105,6 +105,23 @@ export async function updateCustomStatus(id: string, patch: { label?: string; co
   }
 }
 
+/**
+ * New tab order for the team's statuses: `ids` first to last. Statuses left out keep their place
+ * after the listed ones; unknown ids are ignored. One transaction, positions 0..n-1.
+ */
+export async function reorderCustomStatuses(ids: string[]): Promise<AppointmentCustomStatus[]> {
+  await ensureAppointmentStatusTables();
+  const current = await listCustomStatuses();
+  const known = new Set(current.map((s) => s.id));
+  const seen = new Set<string>();
+  const ordered = ids.filter((id) => known.has(id) && !seen.has(id) && seen.add(id));
+  const final = [...ordered, ...current.map((s) => s.id).filter((id) => !seen.has(id))];
+  await db.$transaction(
+    final.map((id, position) => db.$executeRawUnsafe(`UPDATE "AppointmentCustomStatus" SET "position" = $1 WHERE "id" = $2`, position, id))
+  );
+  return listCustomStatuses();
+}
+
 /** Removes a status (its tab goes). Refused while orders still carry it. */
 export async function archiveCustomStatus(id: string): Promise<void> {
   await ensureAppointmentStatusTables();

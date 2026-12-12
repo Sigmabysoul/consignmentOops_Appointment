@@ -362,7 +362,8 @@ describe("Cross-app safety: secrets, seed, hidden orders, metric drill-down", ()
 
   it("POD and note routes 404 for orders hidden from this app", () => {
     for (const f of ["src/app/api/orders/[id]/pod/route.ts", "src/app/api/orders/[id]/note/route.ts"]) {
-      assert.ok(fs.readFileSync(f, "utf8").includes("isVisibleInAppointmentApp("), f);
+      // POD is read-only: it also opens for post-GRN archives (Archived tab), never for hidden ones
+      assert.ok(/is(Visible|Readable)InAppointmentApp\(/.test(fs.readFileSync(f, "utf8")), f);
     }
   });
 

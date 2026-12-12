@@ -13,6 +13,8 @@ import {
   APPOINTMENT_UNDELIVERED_CONDITION,
   APPOINTMENT_RTO_CONDITION,
   APPOINTMENT_DELIVERED_CONDITION,
+  APPOINTMENT_GRN_CONDITION,
+  APPOINTMENT_ARCHIVED_VISIBILITY,
   APPOINTMENT_OPEN_CONDITION,
   APPOINTMENT_APP_VISIBILITY,
   getMetricConditions,
@@ -161,8 +163,11 @@ export async function GET(req: NextRequest) {
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_UNDELIVERED_CONDITION] } }),
       db.consignmentOrder.count({ where: { AND: [...appointmentWhere.AND, APPOINTMENT_RTO_CONDITION] } }),
     ]);
-    const [appointmentDeliveredCount, ...customCounts] = await Promise.all([
+    const [appointmentDeliveredCount, appointmentGrnCount, appointmentArchivedCount, ...customCounts] = await Promise.all([
       db.consignmentOrder.count({ where: { AND: [...baseWhere.AND, APPOINTMENT_DELIVERED_CONDITION] } }),
+      db.consignmentOrder.count({ where: { AND: [...baseWhere.AND, APPOINTMENT_GRN_CONDITION] } }),
+      // Archived after the GRN: outside the usual visibility, same platform scope
+      db.consignmentOrder.count({ where: { AND: [...APPOINTMENT_ARCHIVED_VISIBILITY, channelScopeWhere(user), ...channelWhere] } }),
       ...customIndex.statuses.map((st) =>
         db.consignmentOrder.count({
           where: { AND: [...appointmentWhere.AND, APPOINTMENT_OPEN_CONDITION, { id: { in: customIndex.byStatus.get(st.id) || [] } }] },
@@ -292,6 +297,8 @@ export async function GET(req: NextRequest) {
         appointmentUndeliveredCount,
         appointmentRtoCount,
         appointmentDeliveredCount,
+        appointmentGrnCount,
+        appointmentArchivedCount,
         appointmentCustomStatuses,
         bookingUnplannedCount: pickupSplit.unplanned,
         bookingMissedCount: pickupSplit.missed,

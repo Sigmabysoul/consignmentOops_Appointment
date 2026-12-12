@@ -172,6 +172,8 @@ export interface DashboardStats {
   appointmentUndeliveredCount?: number;
   appointmentRtoCount?: number;
   appointmentDeliveredCount?: number;
+  appointmentGrnCount?: number;
+  appointmentArchivedCount?: number;
   /** The team's own appointment statuses, each with its order count (one tab each). */
   appointmentCustomStatuses?: import("./appointment-status").AppointmentCustomStatus[];
   bookingCount?: number;

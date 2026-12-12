@@ -15,7 +15,7 @@ export const URL_VIEWS: readonly ActiveView[] = ["dashboard", "upcoming", "booki
 /** The screen "/" opens on (the panel's home page). */
 export const DEFAULT_VIEW: ActiveView = "dashboard";
 export const URL_DATES: readonly QuickDatePreset[] = ["all", "yesterday", "today", "tomorrow", "this_week", "overdue", "unplanned", "ro_expired"];
-export const URL_APPT_VIEWS: readonly AppointmentSubview[] = ["no_slip", "booked", "pod_pending", "undelivered", "rto", "delivered"];
+export const URL_APPT_VIEWS: readonly AppointmentSubview[] = ["all", "no_slip", "booked", "pod_pending", "undelivered", "rto", "delivered", "grn", "archived"];
 
 export interface UrlViewState {
   view?: ActiveView;
